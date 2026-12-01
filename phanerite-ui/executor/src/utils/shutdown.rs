@@ -1,28 +1,24 @@
+use bevy_ecs::event::Event;
+use bevy_ecs::prelude::Resource;
+use futures_lite::Stream;
 use std::{
     future::Future,
     pin::Pin,
     task::{Context, Poll},
 };
 
-use futures_lite::Stream;
-
-use crate::event::Event;
-
 /// Requests application shutdown.
 #[derive(Event, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Shutdown;
 
+#[derive(Resource)]
 pub struct ExitGuard {
     _tx: async_channel::Sender<()>,
 }
 
-#[derive(Clone)]
+#[derive(Resource, Clone)]
 pub struct Exit {
     rx: Pin<Box<async_channel::Receiver<()>>>,
-}
-
-impl ExitGuard {
-    pub fn exit(self) {}
 }
 
 impl Future for Exit {

@@ -1,26 +1,56 @@
-use phanerite_executor::event::On;
-use phanerite_executor::tao_event::window::CloseRequested;
+use bevy_ecs::prelude::*;
+use phanerite_executor::Application;
+use phanerite_executor::app::{
+    Shutdown,
+    context::{BackgroundExecutor, GpuInstance, TaaoSubmitter},
+};
+use phanerite_executor::async_world::AsyncWorld;
+use phanerite_executor::tao_event::window;
 use phanerite_executor::window::{Window, WindowRender};
-use phanerite_executor::{Application, Shutdown};
 
-fn main() {
-    Application::new()
-        .run(async move |cx, exit| {
-            let window = Window::builder().build(&cx).await.unwrap();
-            let window_id = window.window.id();
-            let handler = cx.events.clone();
-            let render = WindowRender::new(&window, &cx)
+fn init(
+    world: Res<AsyncWorld>,
+    executor: Res<BackgroundExecutor>,
+    submitter: Res<TaaoSubmitter>,
+    instance: Res<GpuInstance>,
+    mut commands: Commands,
+) {
+    commands.add_observer(|_: On<window::CloseRequested>, mut commands: Commands| {
+        commands.trigger(Shutdown);
+    });
+
+    let submitter = submitter.submitter.clone();
+    let instance = instance.instance.clone();
+    let mut commands = world.commands();
+    executor
+        .executor
+        .spawn(async move {
+            let window = Window::builder()
+                .build(&submitter)
                 .await
-                .expect("Failed to init GPU");
-            render.register(&cx).unwrap();
-            cx.events
-                .observe(async move |event: On<CloseRequested>| {
-                    if event.window_id == window_id {
-                        handler.emit(Shutdown).await.unwrap();
+                .expect("Failed to create window");
+            let render = WindowRender::new(&window, &instance)
+                .await
+                .expect("Failed to initialize renderer");
+            render.register(&mut commands).await;
+
+            let native_window = window.window.clone();
+            // Wait for all preceding registration commands before the first redraw.
+            commands
+                .add_observer(move |event: On<window::Resized>| {
+                    if event.window_id == native_window.id() {
+                        native_window.request_redraw();
                     }
                 })
-                .unwrap();
-            exit.await;
+                .await
+                .recv()
+                .await
+                .expect("World stopped before registration completed");
+            window.window.request_redraw();
         })
-        .unwrap();
+        .detach();
+}
+
+fn main() {
+    Application::new().run(init).expect("Application failed");
 }

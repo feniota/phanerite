@@ -1,11 +1,10 @@
 //! Native window creation on the platform event loop.
 
 use std::sync::Arc;
-use taao::event::Submitter;
-use tao::window::WindowBuilder as TaoWindowBuilder;
+use taao::event::{EventSubmitter, Submitter};
+use taao::tao::window::WindowBuilder as TaoWindowBuilder;
 
 use super::Window;
-use crate::Context;
 
 pub struct WindowBuilder {
     window: TaoWindowBuilder,
@@ -30,10 +29,12 @@ impl WindowBuilder {
         self.window = op(self.window);
         self
     }
-    pub async fn build(self, cx: &Context) -> Result<Window, taao::event::SubmitError> {
+    pub async fn build(
+        self,
+        submitter: &EventSubmitter,
+    ) -> Result<Window, taao::event::SubmitError> {
         // Create window
-        let window = cx
-            .submitter
+        let window = submitter
             .submit(|event, _| self.window.build(event))
             .await?
             .expect("OS Error: failed to create window");

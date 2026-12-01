@@ -1,8 +1,7 @@
 //! Raw hardware events. These are independent of window focus and window input.
 
-use tao::event::{AxisId, ButtonId, DeviceId, ElementState, MouseScrollDelta, RawKeyEvent};
-
-use crate::event::Event;
+use bevy_ecs::event::Event;
+use taao::tao::event::{AxisId, ButtonId, DeviceId, ElementState, MouseScrollDelta, RawKeyEvent};
 
 macro_rules! device_events {
     ($($name:ident { $($field:ident: $ty:ty),* $(,)? })*) => {

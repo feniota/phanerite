@@ -10,11 +10,12 @@ edition.workspace = true
 categories = ["development-tools"]
 
 [dependencies]
-phanerite-ui-macros = { path = "../macros" }
 # phanerite-render = { path = "../render", default-features = false }
 
+# ECS
+bevy_ecs = "0.20"
+
 # Window / Event
-tao = "0.37"
 taao = { version = "0.1", features = ["event", "tracing"] }
 
 # GPU / Render
@@ -24,6 +25,7 @@ wgpu.workspace = true
 async-executor.workspace = true
 async-channel.workspace = true
 futures-lite.workspace = true
+pin-project-lite = "0.2.18"
 
 # Serialization / Data format
 url.workspace = true
@@ -32,10 +34,5 @@ url.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 
-[target.'cfg(target_os = "linux")'.dependencies]
-gtk = "0.18"
-gdkwayland-sys = "0.18"
-
-[dev-dependencies]
-phanerite-layout = { path = "../layout" }
-# phanerite-render = { path = "../render", default-features = false, features = ["layout-debug"] }
+[lints.rust]
+unsafe_code = "deny"

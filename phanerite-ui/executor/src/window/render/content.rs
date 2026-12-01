@@ -5,7 +5,7 @@ use wgpu::{CommandEncoder, Device, Queue, SurfaceConfiguration, TextureView};
 /// The renderer clears the target before calling `render`. Additional render
 /// passes should use `LoadOp::Load` to preserve that background. Submission and
 /// presentation are handled by `WindowRender`.
-pub trait RenderContent: Send {
+pub trait RenderContent: Send + Sync {
     /// Called after surface reconfiguration; the factory receives initial config.
     fn configure(&mut self, _device: &Device, _queue: &Queue, _config: &SurfaceConfiguration) {}
 

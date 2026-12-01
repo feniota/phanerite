@@ -10,12 +10,12 @@ pub use error::WindowRenderError;
 pub use options::{SurfaceOptions, WindowRenderOptions};
 
 use super::Window;
-use crate::Context;
+use bevy_ecs::component::Component;
 use std::sync::Arc;
-use tao::window::{Window as TaoWindow, WindowId};
+use taao::tao::window::{Window as TaoWindow, WindowId};
 use wgpu::{
     Adapter, Color, CommandEncoder, CommandEncoderDescriptor, CurrentSurfaceTexture, Device,
-    LoadOp, Operations, Queue, RenderPassColorAttachment, RenderPassDescriptor,
+    Instance, LoadOp, Operations, Queue, RenderPassColorAttachment, RenderPassDescriptor,
     RequestAdapterOptions, StoreOp, SubmissionIndex, Surface, SurfaceConfiguration, TextureView,
 };
 
@@ -24,6 +24,7 @@ use wgpu::{
 /// Clears the background and invokes custom drawing. `register` installs frame acquisition,
 /// drawing, and presentation in the event dispatcher. `render` can also be used
 /// directly with a caller-provided texture view.
+#[derive(Component)]
 pub struct WindowRender {
     pub surface: Surface<'static>,
     pub adapter: Adapter,
@@ -40,18 +41,17 @@ pub struct WindowRender {
 impl WindowRender {
     /// Creates all GPU resources using the context's shared instance.
     /// The renderer retains a native window handle, not a borrow of `Window`.
-    pub async fn new(window: &Window, cx: &Context) -> Result<Self, WindowRenderError> {
-        Self::new_with_options(window, cx, WindowRenderOptions::default()).await
+    pub async fn new(window: &Window, instance: &Instance) -> Result<Self, WindowRenderError> {
+        Self::new_with_options(window, instance, WindowRenderOptions::default()).await
     }
 
     pub async fn new_with_options(
         window: &Window,
-        cx: &Context,
+        instance: &Instance,
         options: WindowRenderOptions,
     ) -> Result<Self, WindowRenderError> {
-        let surface = cx.instance.create_surface(window.window.clone())?;
-        let adapter = cx
-            .instance
+        let surface = instance.create_surface(window.window.clone())?;
+        let adapter = instance
             .request_adapter(&RequestAdapterOptions {
                 power_preference: options.adapter.power_preference,
                 force_fallback_adapter: options.adapter.force_fallback_adapter,

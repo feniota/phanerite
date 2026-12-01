@@ -72,23 +72,23 @@ Tao 路由。
 
 ### 窗口状态与文件
 
-| 类型                     | 其他字段                                                          | 含义                                      |
-|------------------------|---------------------------------------------------------------|-----------------------------------------|
-| `Resized`              | `size: PhysicalSize<u32>`                                     | 窗口客户区尺寸变化，单位为物理像素                       |
-| `Moved`                | `position: PhysicalPosition<i32>`                             | 窗口位置变化，保留 Tao 的物理坐标                     |
-| `CloseRequested`       | —                                                             | 收到关闭请求；路由本身不关闭窗口或退出应用                   |
-| `Destroyed`            | —                                                             | 窗口已销毁                                   |
-| `Started`              | —                                                             | 窗口生命周期进入 started 状态，Tao 主要在 Android 上提供 |
-| `Suspended`            | —                                                             | 窗口生命周期暂停，Tao 在 Android/iOS 上提供          |
-| `Resumed`              | —                                                             | 窗口生命周期恢复，Tao 在 Android/iOS 上提供          |
-| `Stopped`              | —                                                             | 窗口生命周期停止，Tao 主要在 Android 上提供            |
-| `Focused`              | `focused: bool`                                               | 获得或失去焦点                                 |
-| `DroppedFile`          | `path: PathBuf`                                               | 文件被拖放到窗口；多个文件可产生多条事件                    |
-| `HoveredFile`          | `path: PathBuf`                                               | 文件拖动到窗口上方                               |
-| `HoveredFileCancelled` | —                                                             | 文件拖动离开或取消                               |
-| `ScaleFactorChanged`   | `scale_factor: f64`、`suggested_inner_size: PhysicalSize<u32>` | DPI 缩放比例及建议客户区尺寸变化                      |
-| `ThemeChanged`         | `theme: tao::window::Theme`                                   | 系统主题变化                                  |
-| `DecorationsClick`     | —                                                             | 窗口装饰区域被点击，Tao 当前仅在 Windows 上提供          |
+| 类型                   | 其他字段                                                       | 含义                                                     |
+|------------------------|----------------------------------------------------------------|----------------------------------------------------------|
+| `Resized`              | `size: PhysicalSize<u32>`                                      | 窗口客户区尺寸变化，单位为物理像素                       |
+| `Moved`                | `position: PhysicalPosition<i32>`                              | 窗口位置变化，保留 Tao 的物理坐标                        |
+| `CloseRequested`       | —                                                              | 收到关闭请求；路由本身不关闭窗口或退出应用               |
+| `Destroyed`            | —                                                              | 窗口已销毁                                               |
+| `Started`              | —                                                              | 窗口生命周期进入 started 状态，Tao 主要在 Android 上提供 |
+| `Suspended`            | —                                                              | 窗口生命周期暂停，Tao 在 Android/iOS 上提供              |
+| `Resumed`              | —                                                              | 窗口生命周期恢复，Tao 在 Android/iOS 上提供              |
+| `Stopped`              | —                                                              | 窗口生命周期停止，Tao 主要在 Android 上提供              |
+| `Focused`              | `focused: bool`                                                | 获得或失去焦点                                           |
+| `DroppedFile`          | `path: PathBuf`                                                | 文件被拖放到窗口；多个文件可产生多条事件                 |
+| `HoveredFile`          | `path: PathBuf`                                                | 文件拖动到窗口上方                                       |
+| `HoveredFileCancelled` | —                                                              | 文件拖动离开或取消                                       |
+| `ScaleFactorChanged`   | `scale_factor: f64`、`suggested_inner_size: PhysicalSize<u32>` | DPI 缩放比例及建议客户区尺寸变化                         |
+| `ThemeChanged`         | `theme: tao::window::Theme`                                    | 系统主题变化                                             |
+| `DecorationsClick`     | —                                                              | 窗口装饰区域被点击，Tao 当前仅在 Windows 上提供          |
 
 `PhysicalSize` 和 `PhysicalPosition` 来自 `tao::dpi`，`PathBuf` 来自 `std::path`。事件保留物理单位；需要逻辑单位时，使用对应窗口的缩放比例转换。
 
@@ -97,19 +97,19 @@ Tao 路由。
 
 ### 键盘、鼠标与触摸
 
-| 类型                 | 其他字段                                                                                            | 含义                  |
-|--------------------|-------------------------------------------------------------------------------------------------|---------------------|
-| `ReceivedImeText`  | `text: String`                                                                                  | 收到文本输入              |
-| `KeyboardInput`    | `device_id: DeviceId`、`event: KeyEvent`、`is_synthetic: bool`                                    | 窗口键盘输入，包括是否为合成事件    |
-| `ModifiersChanged` | `modifiers: ModifiersState`                                                                     | Shift、Ctrl 等修饰键状态变化 |
-| `CursorMoved`      | `device_id: DeviceId`、`position: PhysicalPosition<f64>`、`modifiers: ModifiersState`             | 光标在客户区中的物理位置变化      |
-| `CursorEntered`    | `device_id: DeviceId`                                                                           | 光标进入窗口              |
-| `CursorLeft`       | `device_id: DeviceId`                                                                           | 光标离开窗口              |
-| `MouseWheel`       | `device_id: DeviceId`、`delta: MouseScrollDelta`、`phase: TouchPhase`、`modifiers: ModifiersState` | 鼠标滚轮或触控板滚动          |
-| `MouseInput`       | `device_id: DeviceId`、`state: ElementState`、`button: MouseButton`、`modifiers: ModifiersState`   | 鼠标按钮按下或释放           |
-| `TouchpadPressure` | `device_id: DeviceId`、`pressure: f32`、`stage: i64`                                              | 触控板压力变化             |
-| `AxisMotion`       | `device_id: DeviceId`、`axis: AxisId`、`VALUE: f64`                                               | 窗口收到设备轴输入           |
-| `Touch`            | `touch: tao::event::Touch`                                                                      | 触摸点状态、位置等数据         |
+| 类型               | 其他字段                                                                                           | 含义                             |
+|--------------------|----------------------------------------------------------------------------------------------------|----------------------------------|
+| `ReceivedImeText`  | `text: String`                                                                                     | 收到文本输入                     |
+| `KeyboardInput`    | `device_id: DeviceId`、`event: KeyEvent`、`is_synthetic: bool`                                     | 窗口键盘输入，包括是否为合成事件 |
+| `ModifiersChanged` | `modifiers: ModifiersState`                                                                        | Shift、Ctrl 等修饰键状态变化     |
+| `CursorMoved`      | `device_id: DeviceId`、`position: PhysicalPosition<f64>`、`modifiers: ModifiersState`              | 光标在客户区中的物理位置变化     |
+| `CursorEntered`    | `device_id: DeviceId`                                                                              | 光标进入窗口                     |
+| `CursorLeft`       | `device_id: DeviceId`                                                                              | 光标离开窗口                     |
+| `MouseWheel`       | `device_id: DeviceId`、`delta: MouseScrollDelta`、`phase: TouchPhase`、`modifiers: ModifiersState` | 鼠标滚轮或触控板滚动             |
+| `MouseInput`       | `device_id: DeviceId`、`state: ElementState`、`button: MouseButton`、`modifiers: ModifiersState`   | 鼠标按钮按下或释放               |
+| `TouchpadPressure` | `device_id: DeviceId`、`pressure: f32`、`stage: i64`                                               | 触控板压力变化                   |
+| `AxisMotion`       | `device_id: DeviceId`、`axis: AxisId`、`VALUE: f64`                                                | 窗口收到设备轴输入               |
+| `Touch`            | `touch: tao::event::Touch`                                                                         | 触摸点状态、位置等数据           |
 
 `ModifiersState` 来自 `tao::keyboard`，其余表内的非基础输入类型来自 `tao::event`。
 
@@ -123,16 +123,16 @@ Tao 路由。
 
 本节所有类型都包含 `device_id: tao::event::DeviceId`，不包含 `window_id`。
 
-| 类型            | 其他字段                                     | 含义                   |
-|---------------|------------------------------------------|----------------------|
-| `Added`       | —                                        | 输入设备加入               |
-| `Removed`     | —                                        | 输入设备移除               |
-| `MouseMotion` | `delta: (f64, f64)`                      | 原始鼠标相对移动量，不是窗口内的光标位置 |
-| `MouseWheel`  | `delta: MouseScrollDelta`                | 原始滚轮输入               |
-| `Motion`      | `axis: AxisId`、`VALUE: f64`              | 原始设备轴输入              |
-| `Button`      | `button: ButtonId`、`state: ElementState` | 原始设备按钮输入             |
-| `Key`         | `event: RawKeyEvent`                     | 原始键盘输入               |
-| `Text`        | `codepoint: char`                        | 原始文本字符               |
+| 类型          | 其他字段                                  | 含义                                     |
+|---------------|-------------------------------------------|------------------------------------------|
+| `Added`       | —                                         | 输入设备加入                             |
+| `Removed`     | —                                         | 输入设备移除                             |
+| `MouseMotion` | `delta: (f64, f64)`                       | 原始鼠标相对移动量，不是窗口内的光标位置 |
+| `MouseWheel`  | `delta: MouseScrollDelta`                 | 原始滚轮输入                             |
+| `Motion`      | `axis: AxisId`、`VALUE: f64`              | 原始设备轴输入                           |
+| `Button`      | `button: ButtonId`、`state: ElementState` | 原始设备按钮输入                         |
+| `Key`         | `event: RawKeyEvent`                      | 原始键盘输入                             |
+| `Text`        | `codepoint: char`                         | 原始文本字符                             |
 
 表内非基础类型来自 `tao::event`。窗口输入和设备输入是不同的事件类型，例如 `window::MouseWheel` 与 `device::MouseWheel`
 需要分别监听。避免使用通配导入导致名称冲突：
@@ -156,15 +156,15 @@ Tao 将设备事件定义为独立于窗口焦点的原始输入，实际投递�
 
 这些类型不共享统一字段，完整字段如下。
 
-| 类型                    | 字段                                 | 当前 Taao 来源                 |
-|-----------------------|------------------------------------|----------------------------|
-| `NewEvents`           | `cause: tao::event::StartCause`    | Taao 0.1.3 过滤，不会自然到达       |
-| `UserEvent`           | 无                                  | Taao 内部唤醒事件被过滤，不会自然到达      |
-| `MainEventsCleared`   | 无                                  | Taao 0.1.3 过滤，不会自然到达       |
-| `RedrawRequested`     | `window_id: tao::window::WindowId` | 窗口重绘请求                     |
-| `RedrawEventsCleared` | 无                                  | Taao 0.1.3 过滤，不会自然到达       |
-| `LoopDestroyed`       | 无                                  | Taao 0.1.3 过滤，不会自然到达       |
-| `Opened`              | `urls: Vec<url::Url>`              | 外部资源打开应用，取决于平台             |
+| 类型                  | 字段                               | 当前 Taao 来源                            |
+|-----------------------|------------------------------------|-------------------------------------------|
+| `NewEvents`           | `cause: tao::event::StartCause`    | Taao 0.1.3 过滤，不会自然到达             |
+| `UserEvent`           | 无                                 | Taao 内部唤醒事件被过滤，不会自然到达     |
+| `MainEventsCleared`   | 无                                 | Taao 0.1.3 过滤，不会自然到达             |
+| `RedrawRequested`     | `window_id: tao::window::WindowId` | 窗口重绘请求                              |
+| `RedrawEventsCleared` | 无                                 | Taao 0.1.3 过滤，不会自然到达             |
+| `LoopDestroyed`       | 无                                 | Taao 0.1.3 过滤，不会自然到达             |
+| `Opened`              | `urls: Vec<url::Url>`              | 外部资源打开应用，取决于平台              |
 | `Reopen`              | `has_visible_windows: bool`        | 应用被重新打开，Tao 当前仅在 macOS 上提供 |
 
 被过滤的类型仍然可以手动 `emit` 或 `trigger`，但定义了类型不代表平台源会投递它。尤其不能依赖这里的 `LoopDestroyed` 执行退出清理。
@@ -241,7 +241,7 @@ Tao；本模块只做数据路由，不额外补齐平台缺失的事件。
 ## 对应源码
 
 - [路由实现](../src/tao_event/routing.rs)
-- [Taao 事件源](../src/tao_event/source.rs)
+- [Taao 事件源](../src/tao_event/dispatcher.rs)
 - [窗口事件类型](../src/tao_event/window.rs)
 - [设备事件类型](../src/tao_event/device.rs)
 - [事件循环类型](../src/tao_event/lifecycle.rs)

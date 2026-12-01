@@ -2,9 +2,8 @@
 //! RedrawEventsCleared, LoopDestroyed, and internal UserEvent wake notifications.
 //! Those types can be triggered explicitly but will not arrive from that backend.
 
-use tao::{event::StartCause, window::WindowId};
-
-use crate::event::Event;
+use bevy_ecs::event::Event;
+use taao::tao::{event::StartCause, window::WindowId};
 
 #[derive(Event, Clone, Debug, PartialEq)]
 pub struct NewEvents {

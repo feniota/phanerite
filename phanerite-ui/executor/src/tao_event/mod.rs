@@ -9,8 +9,7 @@
 
 pub mod device;
 pub mod lifecycle;
-mod routing;
-mod source;
 pub mod window;
 
-pub use source::TaaoEventSource;
+mod routing;
+pub(crate) use routing::route;

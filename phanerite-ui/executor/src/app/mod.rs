@@ -1,35 +1,38 @@
 //! Application initialization and runtime orchestration.
 
-mod context;
-mod shutdown;
+pub mod context;
 
-use crate::app::shutdown::{Exit, exit_guard};
-use crate::event::{EventDispatcher, EventHandle, EventReceiver, On};
-use crate::tao_event::TaaoEventSource;
+use crate::app::context::{BackgroundExecutor, GpuInstance, TaaoSubmitter};
+use crate::async_world::dispatcher::EventSource;
+use crate::async_world::world::async_world;
+use crate::utils::shutdown::ExitGuard;
+pub use crate::utils::shutdown::Shutdown;
+pub(crate) use crate::utils::shutdown::exit_guard;
 use async_executor::LocalExecutor;
-pub use context::Context;
-pub use shutdown::Shutdown;
-use std::rc::Rc;
+use bevy_ecs::observer::On;
+use bevy_ecs::system::{Commands, IntoSystem, RunSystemOnce};
+use bevy_ecs::world::World;
+use std::sync::Arc;
 use taao::EventLoopBlockOn;
-use tao::event_loop::EventLoopBuilder;
+use taao::tao::event_loop::EventLoopBuilder;
 use wgpu::{Instance, InstanceDescriptor};
+
+const DEFAULT_SPAWN_THREAD: u8 = 2;
+const BACKGROUND_STACK_SIZE: usize = 2 * 1024 * 1024;
 
 pub struct Application {
     event_loop: EventLoopBuilder<()>,
+    world: World,
+    executor: LocalExecutor<'static>,
     instance_descriptor: InstanceDescriptor,
-    events: EventDispatcher,
-    event_receiver: EventReceiver,
-    event_handle: EventHandle,
 }
 
 impl Default for Application {
     fn default() -> Self {
-        let (events, event_receiver, event_handle) = EventDispatcher::channel(256);
         Self {
             event_loop: Default::default(),
-            events,
-            event_receiver,
-            event_handle,
+            world: Default::default(),
+            executor: Default::default(),
             instance_descriptor: InstanceDescriptor {
                 backends: Default::default(),
                 flags: Default::default(),
@@ -51,43 +54,81 @@ impl Application {
         self
     }
 
-    pub fn event_handle(&self) -> EventHandle {
-        self.event_handle.clone()
+    pub fn run_with_threads<F, M>(
+        mut self,
+        init: F,
+        background_thread: u8,
+    ) -> Result<(), taao::BlockOnError>
+    where
+        F: IntoSystem<(), (), M>,
+    {
+        // Shutdown Signal
+        let (guard, exit) = exit_guard();
+        self.world.insert_resource(guard);
+        self.world
+            .add_observer(|_event: On<Shutdown>, mut commands: Commands| {
+                commands.remove_resource::<ExitGuard>();
+            });
+
+        // GPU Instance
+        let instance = Instance::new(self.instance_descriptor);
+        let instance = Arc::new(instance);
+        self.world.insert_resource(GpuInstance { instance });
+
+        self.world.insert_resource(BackgroundExecutor {
+            executor: Default::default(),
+        });
+
+        // Start Background Executor
+        let executor = async_executor::Executor::new();
+        let executor = Arc::new(executor);
+        if background_thread == 0 {
+            let ex = executor.clone();
+            let exit = exit.clone();
+            self.executor
+                .spawn(async move { ex.run(exit).await })
+                .detach();
+        }
+        for i in 0..background_thread {
+            let ex = executor.clone();
+            let exit = exit.clone();
+            let runner = move || futures_lite::future::block_on(ex.run(exit));
+
+            std::thread::Builder::new()
+                .name(format!("PHAUI_BG_{i}"))
+                .stack_size(BACKGROUND_STACK_SIZE)
+                .spawn(runner)
+                .expect("Failed to create background thread.");
+        }
+        self.world.insert_resource(BackgroundExecutor { executor });
+
+        // Async World
+        let (world, commands) = async_world();
+        self.world.insert_resource(world);
+
+        self.event_loop
+            .build()
+            .block_on_with_events(async move |event| {
+                let submitter = event.submitter();
+                self.world.insert_resource(TaaoSubmitter { submitter });
+
+                self.world
+                    .run_system_once(init)
+                    .expect("Failed to init world.");
+                self.world.flush();
+
+                let scheduler = EventSource::new()
+                    .add_taao(event)
+                    .add_commands(commands)
+                    .run(&mut self.world, exit.clone());
+                self.executor.run(exit.race(scheduler)).await;
+            })
     }
 
-    pub fn run<F>(mut self, init: F) -> Result<(), taao::BlockOnError>
+    pub fn run<F, M>(self, init: F) -> Result<(), taao::BlockOnError>
     where
-        F: AsyncFnOnce(Rc<Context>, Exit),
+        F: IntoSystem<(), (), M>,
     {
-        let mut event_loop = self.event_loop.build();
-        let instance = Instance::new(self.instance_descriptor);
-        let executor = LocalExecutor::new();
-        let (guard, exit) = exit_guard();
-
-        event_loop.block_on_with_events(async move |event| {
-            let cx = Context {
-                submitter: event.submitter(),
-                events: self.event_handle,
-                instance,
-            };
-            let cx = Rc::new(cx);
-
-            let mut guard = Some(guard);
-            cx.events
-                .observe(move |_: On<Shutdown>| {
-                    drop(guard.take());
-                })
-                .expect("event dispatcher dropped during shutdown registration");
-
-            let init = init(cx.clone(), exit.clone());
-            executor.spawn(init).detach();
-
-            let taao_source = TaaoEventSource::new(event, &cx);
-            executor.spawn(taao_source.run()).detach();
-
-            executor
-                .run(exit.race(self.events.pump(self.event_receiver)))
-                .await;
-        })
+        self.run_with_threads(init, DEFAULT_SPAWN_THREAD)
     }
 }

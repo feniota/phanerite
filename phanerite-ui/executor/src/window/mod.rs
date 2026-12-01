@@ -10,7 +10,7 @@ pub use render::{
 };
 
 use std::sync::Arc;
-use tao::window::Window as TaoWindow;
+use taao::tao::window::Window as TaoWindow;
 
 pub struct Window {
     pub window: Arc<TaoWindow>,

@@ -7,3 +7,4 @@ pub(crate) mod utils;
 pub mod window;
 
 pub use app::Application;
+pub use utils::shutdown::Shutdown;

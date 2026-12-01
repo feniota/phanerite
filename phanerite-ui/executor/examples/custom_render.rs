@@ -1,12 +1,10 @@
 use bevy_ecs::prelude::*;
-use phanerite_executor::Application;
-use phanerite_executor::app::{
-    Shutdown,
-    context::{BackgroundExecutor, GpuInstance, TaaoSubmitter},
-};
+use phanerite_executor::app::context::{BackgroundExecutor, GpuInstance, TaaoSubmitter};
 use phanerite_executor::async_world::AsyncWorld;
 use phanerite_executor::tao_event::window;
+use phanerite_executor::tao_event::window::CloseRequested;
 use phanerite_executor::window::{RenderContent, Window, WindowRender, WindowRenderOptions};
+use phanerite_executor::{Application, Shutdown};
 
 struct Triangle {
     pipeline: wgpu::RenderPipeline,
@@ -125,6 +123,11 @@ fn init(
                 .recv()
                 .await
                 .expect("World stopped before registration completed");
+            commands
+                .add_observer(move |_: On<CloseRequested>, mut cmd: Commands| {
+                    cmd.trigger(Shutdown);
+                })
+                .await;
             window.window.request_redraw();
         })
         .detach();

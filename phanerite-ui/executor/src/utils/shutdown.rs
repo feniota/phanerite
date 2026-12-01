@@ -13,7 +13,13 @@ pub struct Shutdown;
 
 #[derive(Resource)]
 pub struct ExitGuard {
-    _tx: async_channel::Sender<()>,
+    tx: async_channel::Sender<()>,
+}
+
+impl ExitGuard {
+    pub fn shutdown(&self) {
+        self.tx.close();
+    }
 }
 
 #[derive(Resource, Clone)]
@@ -30,8 +36,8 @@ impl Future for Exit {
 }
 
 pub fn exit_guard() -> (ExitGuard, Exit) {
-    let (_tx, rx) = async_channel::bounded(1);
-    (ExitGuard { _tx }, Exit { rx: Box::pin(rx) })
+    let (tx, rx) = async_channel::bounded(1);
+    (ExitGuard { tx }, Exit { rx: Box::pin(rx) })
 }
 
 impl Exit {

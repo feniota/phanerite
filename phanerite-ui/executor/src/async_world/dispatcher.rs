@@ -104,7 +104,10 @@ impl<S: Stream<Item = WorldEvent>> Future for StreamScheduler<'_, S> {
             }
 
             match this.source.as_mut().poll_next(cx) {
-                Poll::Ready(Some(event)) => event.route(this.world),
+                Poll::Ready(Some(event)) => {
+                    event.route(this.world);
+                    this.world.flush();
+                }
                 Poll::Ready(None) => return Poll::Ready(()),
                 Poll::Pending => return Poll::Pending,
             }

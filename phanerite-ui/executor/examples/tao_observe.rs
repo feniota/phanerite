@@ -1,12 +1,9 @@
 use bevy_ecs::prelude::*;
-use phanerite_executor::Application;
-use phanerite_executor::app::{
-    Shutdown,
-    context::{BackgroundExecutor, GpuInstance, TaaoSubmitter},
-};
+use phanerite_executor::app::context::{BackgroundExecutor, GpuInstance, TaaoSubmitter};
 use phanerite_executor::async_world::AsyncWorld;
 use phanerite_executor::tao_event::window;
 use phanerite_executor::window::{Window, WindowRender};
+use phanerite_executor::{Application, Shutdown};
 
 fn init(
     world: Res<AsyncWorld>,

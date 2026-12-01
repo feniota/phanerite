@@ -6,11 +6,11 @@ use crate::app::context::{BackgroundExecutor, GpuInstance, TaaoSubmitter};
 use crate::async_world::dispatcher::EventSource;
 use crate::async_world::world::async_world;
 use crate::utils::shutdown::ExitGuard;
-pub use crate::utils::shutdown::Shutdown;
-pub(crate) use crate::utils::shutdown::exit_guard;
+use crate::utils::shutdown::Shutdown;
+use crate::utils::shutdown::exit_guard;
 use async_executor::LocalExecutor;
 use bevy_ecs::observer::On;
-use bevy_ecs::system::{Commands, IntoSystem, RunSystemOnce};
+use bevy_ecs::system::{IntoSystem, Res, RunSystemOnce};
 use bevy_ecs::world::World;
 use std::sync::Arc;
 use taao::EventLoopBlockOn;
@@ -66,9 +66,7 @@ impl Application {
         let (guard, exit) = exit_guard();
         self.world.insert_resource(guard);
         self.world
-            .add_observer(|_event: On<Shutdown>, mut commands: Commands| {
-                commands.remove_resource::<ExitGuard>();
-            });
+            .add_observer(|_event: On<Shutdown>, guard: Res<ExitGuard>| guard.shutdown());
 
         // GPU Instance
         let instance = Instance::new(self.instance_descriptor);

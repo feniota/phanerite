@@ -1,6 +1,6 @@
 //! GPU initialization, surface, and custom drawing options.
 
-use super::content::{EmptyContent, RenderContent, RenderContentFactory};
+use super::content::{RenderContentFactory, RenderContentImpl};
 use wgpu::{
     Color, Device, DeviceDescriptor, Queue, RequestAdapterOptionsBase, SurfaceConfiguration,
 };
@@ -11,7 +11,8 @@ pub struct WindowRenderOptions {
     pub device: DeviceDescriptor<'static>,
     pub surface: SurfaceOptions,
     pub clear_color: Color,
-    pub content: RenderContentFactory,
+    /// Optional factory for a separate RenderContent component.
+    pub content: Option<RenderContentFactory>,
 }
 
 impl WindowRenderOptions {
@@ -19,10 +20,11 @@ impl WindowRenderOptions {
     pub fn with_content<F, C>(mut self, factory: F) -> Self
     where
         F: FnOnce(&Device, &Queue, &SurfaceConfiguration) -> C + Send + 'static,
-        C: RenderContent + 'static,
+        C: RenderContentImpl,
     {
-        self.content =
-            Box::new(move |device, queue, config| Box::new(factory(device, queue, config)));
+        self.content = Some(Box::new(move |device, queue, config| {
+            Box::new(factory(device, queue, config))
+        }));
         self
     }
 }
@@ -49,7 +51,7 @@ impl Default for WindowRenderOptions {
             },
             surface: SurfaceOptions::default(),
             clear_color: Color::WHITE,
-            content: Box::new(|_, _, _| Box::new(EmptyContent)),
+            content: None,
         }
     }
 }

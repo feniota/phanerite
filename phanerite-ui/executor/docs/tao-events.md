@@ -168,22 +168,30 @@ Tao 将设备事件定义为独立于窗口焦点的原始输入，实际投递�
 
 ## 运行期间增删 observer
 
-observer 是 ECS 实体。初始化或同步 observer 内使用 Bevy `Commands`；后台任务通过 `Res<AsyncWorld>::commands()`
-获取异步命令句柄后注册：
+observer 是 ECS 实体。初始化或同步 observer 内使用 Bevy `Commands`；需要在后台任务中注册时，直接使用
+`AsyncWorld` 系统参数，由 `spawn` 向任务传入异步命令句柄：
 
 ```rust
-// 位于后台异步任务中，commands 为 AsyncCommands。
-let id = * commands
-.add_observer( | event: On<window::Focused>| {
-println ! ("焦点状态: {}", event.focused);
-})
-.await
-.recv()
-.await?;
+use bevy_ecs::prelude::*;
+use phanerite_executor::{context::AsyncWorld, event::window};
 
-commands.with_commands( move | commands| {
-commands.entity(id).despawn();
-}).await.recv().await?;
+fn init(world: AsyncWorld) {
+    world.spawn(async |mut commands| {
+        let id = *commands
+            .add_observer(|event: On<window::Focused>| {
+                println!("焦点状态: {}", event.focused);
+            })
+            .await
+            .recv()
+            .await?;
+
+        // 在不再需要监听时，通过实体 ID 移除 observer。
+        commands.with_commands(move |mut commands| {
+            commands.entity(id).despawn();
+        }).await.recv().await?;
+        Ok::<(), phanerite_executor::async_world::CommandOutputError>(())
+    }).detach();
+}
 ```
 
 第一次 `.await` 仅发送命令；`CommandOutput::recv().await` 等待 World 应用命令，并返回拥有所有权的 `Box<Entity>` 或

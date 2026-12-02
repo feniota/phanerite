@@ -2,13 +2,13 @@
 //!
 //! [`Application`] initializes shared services, runs a Bevy initialization system
 //! once, then drives platform events and asynchronous World commands. [`context`]
-//! exposes runtime resources, [`async_world`] provides background command handles,
+//! exposes runtime services, [`async_world`] provides background tasks and command handles,
 //! [`event`] defines typed notifications, and [`window`] owns windows and renderers.
 //!
 //! # Create a window
 //!
-//! The `create_window` example creates a native window and renderer, waits for
-//! observer registration before the first redraw, and exits on a close request.
+//! The `create_window` example creates one entity with native-window and GPU
+//! components, requests its first redraw after insertion, and exits on close.
 //! Run it from the workspace root with
 //! `cargo run -p phanerite-executor --example create_window`.
 //!
@@ -23,16 +23,19 @@ pub(crate) mod utils;
 pub mod window;
 pub use app::Application;
 
-/// Runtime services available to initialization systems through Bevy `Res<T>`.
+/// Runtime services available to initialization systems and observers.
 ///
-/// [`AsyncWorld`](crate::context::AsyncWorld) supplies command handles, [`BackgroundExecutor`](crate::context::BackgroundExecutor) runs background
-/// tasks, [`GpuInstance`](crate::context::GpuInstance) shares GPU initialization, and [`TaaoSubmitter`](crate::context::TaaoSubmitter) creates
-/// native windows on the platform event loop. [`Exit`](crate::context::Exit) is also exported, but
+/// Use [`AsyncWorld`](crate::context::AsyncWorld) directly as a system parameter to spawn background tasks
+/// with command handles. [`AsyncCommands`](crate::context::AsyncCommands), [`BackgroundExecutor`](crate::context::BackgroundExecutor), [`GpuInstance`](crate::context::GpuInstance),
+/// and [`TaaoSubmitter`](crate::context::TaaoSubmitter) are Resources accessed through Bevy `Res<T>`.
+/// `BackgroundExecutor` runs tasks, `GpuInstance` shares GPU initialization, and
+/// `TaaoSubmitter` creates native windows on the platform event loop.
+/// [`Exit`](crate::context::Exit) is also exported, but
 /// `Application` does not insert it as a public World resource; trigger
 /// [`crate::event::Shutdown`] to request application exit.
 pub mod context {
     pub use crate::app::context::*;
-    pub use crate::async_world::world::AsyncWorld;
+    pub use crate::async_world::{AsyncCommands, AsyncWorld};
     pub use crate::utils::Exit;
 }
 

@@ -3,27 +3,27 @@
 mod content;
 mod error;
 mod observer;
+pub(crate) use observer::{redraw, resized};
 mod options;
 
-pub use content::{RenderContent, RenderContentFactory};
+pub use content::{RenderContent, RenderContentFactory, RenderContentImpl};
 pub use error::WindowRenderError;
 pub use options::{SurfaceOptions, WindowRenderOptions};
 
 use super::Window;
 use bevy_ecs::component::Component;
-use std::sync::Arc;
-use taao::tao::window::{Window as TaoWindow, WindowId};
+use taao::tao::window::Window as TaoWindow;
 use wgpu::{
     Adapter, Color, CommandEncoder, CommandEncoderDescriptor, CurrentSurfaceTexture, Device,
     Instance, LoadOp, Operations, Queue, RenderPassColorAttachment, RenderPassDescriptor,
     RequestAdapterOptions, StoreOp, SubmissionIndex, Surface, SurfaceConfiguration, TextureView,
 };
 
-/// Owns the window's GPU resources and shares its native window handle.
+/// GPU and surface state attached to the same entity as [`Window`].
 ///
-/// Clears the background and invokes custom drawing. `register` installs frame acquisition,
-/// drawing, and presentation in the event dispatcher. `render` can also be used
-/// directly with a caller-provided texture view.
+/// The application installs one global redraw observer. Optional custom drawing
+/// lives in a separate [`RenderContent`] component; no per-window registration is
+/// needed. Despawning the entity releases all three components.
 #[derive(Component)]
 pub struct WindowRender {
     pub surface: Surface<'static>,
@@ -32,24 +32,15 @@ pub struct WindowRender {
     pub queue: Queue,
     pub surface_config: SurfaceConfiguration,
     pub surface_options: SurfaceOptions,
-    window_id: WindowId,
-    window: Arc<TaoWindow>,
-    clear_color: Color,
-    content: Box<dyn RenderContent>,
+    pub clear_color: Color,
 }
 
 impl WindowRender {
-    /// Creates all GPU resources using the supplied instance.
-    /// The renderer retains a native window handle, not a borrow of `Window`.
-    pub async fn new(window: &Window, instance: &Instance) -> Result<Self, WindowRenderError> {
-        Self::new_with_options(window, instance, WindowRenderOptions::default()).await
-    }
-
-    pub async fn new_with_options(
+    pub(super) async fn new_with_options(
         window: &Window,
         instance: &Instance,
         options: WindowRenderOptions,
-    ) -> Result<Self, WindowRenderError> {
+    ) -> Result<(Self, Option<RenderContent>), WindowRenderError> {
         let surface = instance.create_surface(window.window.clone())?;
         let adapter = instance
             .request_adapter(&RequestAdapterOptions {
@@ -60,59 +51,29 @@ impl WindowRender {
             })
             .await?;
         let (device, queue) = adapter.request_device(&options.device).await?;
-        let surface_config =
-            Self::configuration(&surface, &adapter, &window.window, &options.surface);
+        let surface_config = configuration(&surface, &adapter, &window.window, &options.surface);
         surface.configure(&device, &surface_config);
-        let content = (options.content)(&device, &queue, &surface_config);
-        Ok(Self {
+        let content_factory = options.content;
+        let render = Self {
             surface,
             adapter,
             device,
             queue,
             surface_config,
             surface_options: options.surface,
-            window_id: window.window.id(),
-            window: window.window.clone(),
             clear_color: options.clear_color,
-            content,
-        })
+        };
+        let content = content_factory.map(|factory| {
+            RenderContent::from_boxed(factory(
+                &render.device,
+                &render.queue,
+                &render.surface_config,
+            ))
+        });
+        Ok((render, content))
     }
 
-    /// Applies the renderer's surface options and current physical window size.
-    pub fn configure(&mut self) {
-        let config = Self::configuration(
-            &self.surface,
-            &self.adapter,
-            &self.window,
-            &self.surface_options,
-        );
-        self.surface.configure(&self.device, &config);
-        self.surface_config = config;
-        self.content
-            .configure(&self.device, &self.queue, &self.surface_config);
-    }
-
-    fn configuration(
-        surface: &Surface<'_>,
-        adapter: &Adapter,
-        window: &TaoWindow,
-        options: &SurfaceOptions,
-    ) -> SurfaceConfiguration {
-        let caps = surface.get_capabilities(adapter);
-        let size = window.inner_size();
-        SurfaceConfiguration {
-            usage: options.usage,
-            format: caps.formats[0],
-            color_space: options.color_space,
-            width: size.width.max(1),
-            height: size.height.max(1),
-            present_mode: options.present_mode,
-            alpha_mode: caps.alpha_modes[0],
-            view_formats: options.view_formats.clone(),
-            desired_maximum_frame_latency: options.desired_maximum_frame_latency,
-        }
-    }
-
+    /// Changes the background color; request a redraw to display it.
     pub fn set_clear_color(&mut self, color: Color) {
         self.clear_color = color;
     }
@@ -121,7 +82,12 @@ impl WindowRender {
     ///
     /// The encoder and target must belong to this renderer's device. The target
     /// texture must have `TextureUsages::RENDER_ATTACHMENT` usage.
-    pub fn encode(&mut self, encoder: &mut CommandEncoder, target: &TextureView) {
+    pub fn encode(
+        &self,
+        encoder: &mut CommandEncoder,
+        target: &TextureView,
+        content: Option<&mut RenderContent>,
+    ) {
         let color_attachments = [Some(RenderPassColorAttachment {
             view: target,
             depth_slice: None,
@@ -138,59 +104,111 @@ impl WindowRender {
             ..Default::default()
         });
         drop(pass);
-        self.content
-            .render(&self.device, &self.queue, target, encoder);
+        if let Some(content) = content {
+            content.configure_if_needed(&self.device, &self.queue, &self.surface_config);
+            content.render(&self.device, &self.queue, target, encoder);
+        }
     }
 
     /// Encodes and submits one frame without acquiring or presenting a surface.
     ///
     /// The target must belong to this renderer's device and have render attachment
     /// usage. Returns after submission without waiting for GPU completion.
-    pub fn render(&mut self, target: &TextureView) -> SubmissionIndex {
+    pub fn render(
+        &self,
+        target: &TextureView,
+        content: Option<&mut RenderContent>,
+    ) -> SubmissionIndex {
         let mut encoder = self
             .device
             .create_command_encoder(&CommandEncoderDescriptor {
                 label: Some("PhaneriteUI window command encoder"),
             });
-        self.encode(&mut encoder, target);
+        self.encode(&mut encoder, target, content);
         self.queue.submit([encoder.finish()])
     }
+}
 
-    fn render_frame(&mut self) {
-        let size = self.window.inner_size();
-        if size.width == 0 || size.height == 0 {
+/// Reconfigures one window's surface and its optional drawing content.
+///
+/// Zero-sized windows are left unconfigured until they become drawable again.
+pub fn configure(window: &Window, render: &mut WindowRender, content: Option<&mut RenderContent>) {
+    let size = window.window.inner_size();
+    if size.width == 0 || size.height == 0 {
+        return;
+    }
+    let config = configuration(
+        &render.surface,
+        &render.adapter,
+        &window.window,
+        &render.surface_options,
+    );
+    render.surface.configure(&render.device, &config);
+    render.surface_config = config;
+    if let Some(content) = content {
+        content.configure(&render.device, &render.queue, &render.surface_config);
+    }
+}
+
+fn render_frame(
+    window: &Window,
+    render: &mut WindowRender,
+    mut content: Option<&mut RenderContent>,
+) {
+    let size = window.window.inner_size();
+    if size.width == 0 || size.height == 0 {
+        return;
+    }
+    if render.surface_config.width != size.width || render.surface_config.height != size.height {
+        configure(window, render, content.as_deref_mut());
+    }
+
+    let (frame, suboptimal) = match render.surface.get_current_texture() {
+        CurrentSurfaceTexture::Success(frame) => (frame, false),
+        CurrentSurfaceTexture::Suboptimal(frame) => (frame, true),
+        CurrentSurfaceTexture::Timeout | CurrentSurfaceTexture::Occluded => return,
+        CurrentSurfaceTexture::Outdated => {
+            configure(window, render, content.as_deref_mut());
+            window.window.request_redraw();
             return;
         }
-        if self.surface_config.width != size.width || self.surface_config.height != size.height {
-            self.configure();
+        CurrentSurfaceTexture::Lost => {
+            tracing::error!(window_id = ?window.window.id(), "render surface lost; recreation required");
+            return;
         }
-
-        let (frame, suboptimal) = match self.surface.get_current_texture() {
-            CurrentSurfaceTexture::Success(frame) => (frame, false),
-            CurrentSurfaceTexture::Suboptimal(frame) => (frame, true),
-            CurrentSurfaceTexture::Timeout | CurrentSurfaceTexture::Occluded => return,
-            CurrentSurfaceTexture::Outdated => {
-                self.configure();
-                self.window.request_redraw();
-                return;
-            }
-            CurrentSurfaceTexture::Lost => {
-                tracing::error!(window_id = ?self.window_id, "render surface lost; recreation required");
-                return;
-            }
-            CurrentSurfaceTexture::Validation => {
-                tracing::error!(window_id = ?self.window_id, "surface frame acquisition failed validation");
-                return;
-            }
-        };
-        let view = frame.texture.create_view(&Default::default());
-        self.render(&view);
-        drop(view);
-        self.queue.present(frame);
-
-        if suboptimal {
-            self.configure();
-            self.window.request_redraw();
+        CurrentSurfaceTexture::Validation => {
+            tracing::error!(window_id = ?window.window.id(), "surface frame acquisition failed validation");
+            return;
         }
+    };
+    let view = frame.texture.create_view(&Default::default());
+    render.render(&view, content.as_deref_mut());
+    drop(view);
+    render.queue.present(frame);
+
+    if suboptimal {
+        configure(window, render, content);
+        window.window.request_redraw();
+    }
+}
+
+fn configuration(
+    surface: &Surface<'_>,
+    adapter: &Adapter,
+    window: &TaoWindow,
+    options: &SurfaceOptions,
+) -> SurfaceConfiguration {
+    let caps = surface.get_capabilities(adapter);
+    let size = window.inner_size();
+    SurfaceConfiguration {
+        usage: options.usage,
+        format: caps.formats[0],
+        color_space: options.color_space,
+        width: size.width.max(1),
+        height: size.height.max(1),
+        present_mode: options.present_mode,
+        alpha_mode: caps.alpha_modes[0],
+        view_formats: options.view_formats.clone(),
+        desired_maximum_frame_latency: options.desired_maximum_frame_latency,
     }
 }

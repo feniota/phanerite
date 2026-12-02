@@ -35,8 +35,9 @@ macro_rules! window_events {
 window_events! {
     /// The window's client area changed size.
     ///
-    /// Request a redraw if the new size should be rendered. The registered
-    /// renderer reconfigures its surface on the next redraw and skips zero sizes.
+    /// The application's resize observer requests a redraw for matching entities
+    /// with Window and WindowRender components. The next redraw reconfigures the
+    /// surface if needed and skips zero-sized windows.
     Resized {
         /// The new client-area size in physical pixels.
         size: PhysicalSize<u32>
@@ -51,7 +52,7 @@ window_events! {
     /// Routing this notification does not close the window or stop the application.
     /// Trigger [`crate::event::Shutdown`] to exit the application, or release the
     /// window's renderer entity and retained native handles to close it separately.
-    /// Renderer registration does not install a close or cleanup observer.
+    /// The application does not install a close or cleanup observer automatically.
     CloseRequested {}
     /// The native window has been destroyed.
     Destroyed {}

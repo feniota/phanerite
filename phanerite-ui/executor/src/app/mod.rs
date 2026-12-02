@@ -77,6 +77,10 @@ impl Application {
         self.world
             .add_observer(|_event: On<Shutdown>, guard: Res<ExitGuard>| guard.shutdown());
 
+        // One observer per event type, shared by all window entities.
+        self.world.add_observer(crate::window::render::redraw);
+        self.world.add_observer(crate::window::render::resized);
+
         // GPU Instance
         let instance = Instance::new(self.instance_descriptor);
         let instance = Arc::new(instance);

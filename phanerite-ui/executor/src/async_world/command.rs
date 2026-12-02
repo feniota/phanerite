@@ -5,7 +5,7 @@
 //! Entity builders become owned `Entity` IDs, and chainable methods return `()`.
 //! `append` takes ownership of its queue so it can cross the thread boundary.
 //! Borrow-based constructors (`new`, `new_from_entities`, `rebound_to`) belong
-//! inside `with_commands`; async handles are obtained from `AsyncWorld::commands`.
+//! inside `with_commands`; async handles are supplied by `AsyncWorld::spawn`.
 
 use async_channel::{Receiver, RecvError, Sender};
 use bevy_ecs::{
@@ -24,9 +24,15 @@ use bevy_ecs::{
 use std::any::Any;
 use std::marker::PhantomData;
 
-#[derive(Clone)]
+/// A cloneable Resource for submitting owned operations to the World thread.
+///
+/// [`super::AsyncWorld::spawn`] passes a handle to each background task. Systems
+/// may also clone it from `Res<AsyncCommands>` for use with another executor.
+/// Await a command method to submit it, then await [`CommandOutput::recv`] to
+/// obtain its result after application.
+#[derive(Resource, Clone)]
 pub struct AsyncCommands {
-    pub(crate) sender: Sender<BoxedCommand>,
+    pub(crate) tx: Sender<BoxedCommand>,
 }
 
 /// An owned command queue that can be sent to the world thread.
@@ -41,6 +47,14 @@ impl Command for BoxedCommand {
     }
 }
 
+/// The command was dropped before its completion result was delivered.
+///
+/// This can happen when the World stops before applying the queued command.
+/// The underlying channel error is available through `std::error::Error::source`.
+#[derive(Debug, thiserror::Error)]
+#[error("World stopped before command completed")]
+pub struct CommandOutputError(#[from] RecvError);
+
 /// An operation's result. Dropping this receiver does not cancel the operation.
 /// Do not wait for it on the world thread: that thread must apply the command.
 pub struct CommandOutput<O: Send + 'static> {
@@ -49,7 +63,8 @@ pub struct CommandOutput<O: Send + 'static> {
 }
 
 impl<O: Send + 'static> CommandOutput<O> {
-    pub async fn recv(self) -> Result<Box<O>, RecvError> {
+    /// Waits for command application, or returns an error if its result is lost.
+    pub async fn recv(self) -> Result<Box<O>, CommandOutputError> {
         let out = self.output.recv().await?;
         Ok(out.downcast().unwrap())
     }
@@ -76,6 +91,28 @@ where
 }
 
 impl AsyncCommands {
+    pub async fn with_world<O: Send + 'static>(
+        &mut self,
+        operation: impl FnOnce(&mut World) -> O + Send + 'static,
+    ) -> CommandOutput<O> {
+        self.submit(move |world| {
+            let mut queue = CommandQueue::default();
+            let out = operation(world);
+            queue.apply(world);
+            out
+        })
+        .await
+    }
+
+    pub async fn cloned_resource<R: Resource + Clone>(
+        &mut self,
+    ) -> Result<Box<R>, CommandOutputError> {
+        self.with_world(|world| world.resource::<R>().clone())
+            .await
+            .recv()
+            .await
+    }
+
     /// Returns another handle to the same command channel.
     pub fn reborrow(&mut self) -> Self {
         self.clone()
@@ -86,7 +123,7 @@ impl AsyncCommands {
         operation: impl FnOnce(&mut World) -> O + Send + 'static,
     ) -> CommandOutput<O> {
         let (cmd, out) = command(operation);
-        self.sender
+        self.tx
             .send(cmd)
             .await
             .expect("Failed to send command: channel closed.");
@@ -265,7 +302,8 @@ impl AsyncCommands {
         input: I::Inner<'static>,
     ) -> CommandOutput<()>
     where
-        I: SystemInput<Inner<'static>: Send> + 'static,
+        I: SystemInput + 'static,
+        I::Inner<'static>: Send,
     {
         self.with_commands(move |commands| commands.run_system_with::<I>(id, input))
             .await
@@ -330,7 +368,8 @@ impl AsyncCommands {
         input: I::Inner<'static>,
     ) -> CommandOutput<()>
     where
-        I: SystemInput<Inner<'static>: Send> + Send + 'static,
+        I: SystemInput + Send + 'static,
+        I::Inner<'static>: Send,
         M: 'static,
         S: IntoSystem<I, (), M> + Send + 'static,
     {
@@ -348,11 +387,15 @@ impl AsyncCommands {
             .await
     }
 
-    pub async fn trigger_with<E: Event<Trigger<'static>: Send + Sync>>(
+    pub async fn trigger_with<E>(
         &mut self,
         event: E,
         trigger: E::Trigger<'static>,
-    ) -> CommandOutput<()> {
+    ) -> CommandOutput<()>
+    where
+        E: Event,
+        E::Trigger<'static>: Send + Sync,
+    {
         self.with_commands(move |commands| commands.trigger_with(event, trigger))
             .await
     }
@@ -391,8 +434,8 @@ mod tests {
     struct Value(u32);
 
     fn setup() -> (AsyncCommands, Receiver<BoxedCommand>, World) {
-        let (sender, receiver) = async_channel::unbounded();
-        (AsyncCommands { sender }, receiver, World::new())
+        let (tx, receiver) = async_channel::unbounded();
+        (AsyncCommands { tx }, receiver, World::new())
     }
 
     #[test]
@@ -491,7 +534,9 @@ mod tests {
             assert_eq!(world.resource::<Count>().0, 8);
             let output = commands.spawn_empty().await;
             drop(receiver.recv().await.unwrap());
-            assert!(output.recv().await.is_err());
+            let error = output.recv().await.unwrap_err();
+            assert_eq!(error.to_string(), "World stopped before command completed");
+            assert!(std::error::Error::source(&error).unwrap().is::<RecvError>());
         });
     }
 }

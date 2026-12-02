@@ -31,10 +31,10 @@ pub struct MainEventsCleared;
 
 /// A native window requested a redraw.
 ///
-/// [`crate::window::WindowRender::register`] installs an observer that draws
-/// renderers matching `window_id`. Registration only submits commands; wait for
-/// a subsequent command's completion on the same channel before requesting the
-/// first redraw. Registration does not request that redraw itself.
+/// [`crate::Application`] installs one observer that matches native window IDs
+/// against entities containing `Window`, `WindowRender`, and optional
+/// `RenderContent`. Window builders wait for component insertion before requesting
+/// the first redraw; per-window observer registration is unnecessary.
 ///
 /// Redraws skip zero-sized windows and reconfigure resized surfaces. They do not
 /// automatically request the next frame; request redraws when content changes.

@@ -1,48 +1,23 @@
 use bevy_ecs::prelude::*;
 use phanerite_executor::Application;
-use phanerite_executor::context::{AsyncWorld, BackgroundExecutor, GpuInstance, TaaoSubmitter};
-use phanerite_executor::event::Shutdown;
-use phanerite_executor::event::window::{CloseRequested, Resized};
-use phanerite_executor::window::{Window, WindowRender};
+use phanerite_executor::context::AsyncWorld;
+use phanerite_executor::event::{Shutdown, window::CloseRequested};
+use phanerite_executor::window::Window;
 
-fn init(
-    world: Res<AsyncWorld>,
-    executor: Res<BackgroundExecutor>,
-    submitter: Res<TaaoSubmitter>,
-    instance: Res<GpuInstance>,
-    mut commands: Commands,
-) {
+fn init(world: AsyncWorld, mut commands: Commands) {
     commands.add_observer(|_: On<CloseRequested>, mut commands: Commands| {
         commands.trigger(Shutdown);
     });
 
-    let submitter = submitter.clone();
-    let instance = instance.clone();
-    let mut commands = world.commands();
-    executor
-        .spawn(async move {
-            let window = Window::builder()
-                .build(&submitter)
+    world
+        .spawn(async |mut commands| {
+            let entity = Window::builder()
+                .with_default_render()
+                .build(&mut commands)
                 .await
                 .expect("Failed to create window");
-            let render = WindowRender::new(&window, &instance)
-                .await
-                .expect("Failed to initialize renderer");
-            render.register(&mut commands).await;
-
-            let native_window = window.window.clone();
-            // Wait for all preceding registration commands before the first redraw.
-            commands
-                .add_observer(move |event: On<Resized>| {
-                    if event.window_id == native_window.id() {
-                        native_window.request_redraw();
-                    }
-                })
-                .await
-                .recv()
-                .await
-                .expect("World stopped before registration completed");
-            window.window.request_redraw();
+            // Window and WindowRender share this entity. Despawn it to release them.
+            println!("Created window entity {entity:?}");
         })
         .detach();
 }

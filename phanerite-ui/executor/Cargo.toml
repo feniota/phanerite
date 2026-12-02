@@ -29,6 +29,7 @@ pin-project-lite = "0.2"
 url.workspace = true
 
 # Logging / Debug
+anyhow.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 

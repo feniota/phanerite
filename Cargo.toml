@@ -45,6 +45,7 @@ wgpu = "30.0"
 dotenvy = "0.15"
 
 # Logging / Debug
+anyhow = "1.0"
 thiserror = "2.0"
 tracing = "0.1.44"
 

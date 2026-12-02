@@ -1,26 +1,30 @@
-//! Event registration and renderer lifetime management.
+//! Global observers for window redraws and resize notifications.
 
-use super::WindowRender;
-use crate::async_world::AsyncCommands;
-use crate::tao_event::lifecycle::RedrawRequested;
+use super::{RenderContent, WindowRender, render_frame};
+use crate::event::{lifecycle::RedrawRequested, window::Resized};
+use crate::window::Window;
 use bevy_ecs::observer::On;
 use bevy_ecs::system::Query;
 
-impl WindowRender {
-    /// Submits this renderer as an entity and adds a redraw observer that queries
-    /// all renderers. Consumes the renderer without waiting for command application
-    /// or requesting a redraw. Window closure and entity cleanup are caller-owned.
-    pub async fn register(self, cmd: &mut AsyncCommands) {
-        cmd.spawn(self).await;
-        cmd.add_observer(
-            |event: On<RedrawRequested>, query: Query<&mut WindowRender>| {
-                for mut render in query {
-                    if event.window_id == render.window_id {
-                        render.render_frame();
-                    }
-                }
-            },
-        )
-        .await;
+pub(crate) fn redraw(
+    event: On<RedrawRequested>,
+    mut query: Query<(&Window, &mut WindowRender, Option<&mut RenderContent>)>,
+) {
+    for (window, mut render, content) in &mut query {
+        if window.window.id() == event.window_id {
+            render_frame(
+                window,
+                &mut render,
+                content.map(|content| content.into_inner()),
+            );
+        }
+    }
+}
+
+pub(crate) fn resized(event: On<Resized>, query: Query<(&Window, &WindowRender)>) {
+    for (window, _) in &query {
+        if window.window.id() == event.window_id {
+            window.window.request_redraw();
+        }
     }
 }

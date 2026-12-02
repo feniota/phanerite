@@ -1,9 +1,9 @@
 use bevy_ecs::prelude::*;
 use phanerite_executor::Application;
-use phanerite_executor::context::{AsyncWorld, BackgroundExecutor, GpuInstance, TaaoSubmitter};
+use phanerite_executor::context::AsyncWorld;
 use phanerite_executor::event::Shutdown;
-use phanerite_executor::event::window::{CloseRequested, Resized};
-use phanerite_executor::window::{RenderContent, Window, WindowRender, WindowRenderOptions};
+use phanerite_executor::event::window::CloseRequested;
+use phanerite_executor::window::{RenderContentImpl, Window, WindowRenderOptions};
 
 struct Triangle {
     pipeline: wgpu::RenderPipeline,
@@ -44,7 +44,7 @@ impl Triangle {
     }
 }
 
-impl RenderContent for Triangle {
+impl RenderContentImpl for Triangle {
     fn configure(
         &mut self,
         device: &wgpu::Device,
@@ -82,46 +82,21 @@ impl RenderContent for Triangle {
     }
 }
 
-fn init(
-    world: Res<AsyncWorld>,
-    executor: Res<BackgroundExecutor>,
-    submitter: Res<TaaoSubmitter>,
-    instance: Res<GpuInstance>,
-    mut commands: Commands,
-) {
+fn init(world: AsyncWorld, mut commands: Commands) {
     commands.add_observer(|_: On<CloseRequested>, mut commands: Commands| {
         commands.trigger(Shutdown);
     });
 
-    let submitter = submitter.clone();
-    let instance = instance.clone();
-    let mut commands = world.commands();
-    executor
-        .spawn(async move {
-            let window = Window::builder()
-                .build(&submitter)
-                .await
-                .expect("Failed to create window");
-            let options = WindowRenderOptions::default()
-                .with_content(|device, _queue, config| Triangle::new(device, config));
-            let render = WindowRender::new_with_options(&window, &instance, options)
-                .await
-                .expect("Failed to initialize renderer");
-            render.register(&mut commands).await;
+    let options = WindowRenderOptions::default()
+        .with_content(|device, _queue, config| Triangle::new(device, config));
+    let builder = Window::builder().with_render(options);
 
-            let native_window = window.window.clone();
-            // Wait for all preceding registration commands before the first redraw.
-            commands
-                .add_observer(move |event: On<Resized>| {
-                    if event.window_id == native_window.id() {
-                        native_window.request_redraw();
-                    }
-                })
+    world
+        .spawn(async |mut commands| {
+            builder
+                .build(&mut commands)
                 .await
-                .recv()
-                .await
-                .expect("World stopped before registration completed");
-            window.window.request_redraw();
+                .expect("Failed to create window and triangle content");
         })
         .detach();
 }

@@ -18,6 +18,11 @@ use wgpu::{Instance, InstanceDescriptor};
 const DEFAULT_SPAWN_THREAD: u8 = 2;
 const BACKGROUND_STACK_SIZE: usize = 2 * 1024 * 1024;
 
+/// Owns the ECS World, local executor, and platform event-loop configuration.
+///
+/// Running the application inserts shared resources and a shutdown observer,
+/// invokes the initialization system once inside the Taao event loop, and flushes
+/// initialization commands before processing platform input and async commands.
 pub struct Application {
     event_loop: EventLoopBuilder<()>,
     world: World,
@@ -47,11 +52,17 @@ impl Application {
         Self::default()
     }
 
+    /// Configures the shared GPU instance before the application starts.
     pub fn configure_gpu(mut self, config: InstanceDescriptor) -> Self {
         self.instance_descriptor = config;
         self
     }
 
+    /// Runs the initialization system and event loop with the given worker count.
+    ///
+    /// A count of zero drives the background executor on the local executor
+    /// instead of creating background threads. Trigger [`Shutdown`] to exit;
+    /// shutdown does not guarantee pending commands or background tasks complete.
     pub fn run_with_threads<F, M>(
         mut self,
         init: F,
@@ -121,6 +132,7 @@ impl Application {
             })
     }
 
+    /// Runs the application with two background worker threads.
     pub fn run<F, M>(self, init: F) -> Result<(), taao::BlockOnError>
     where
         F: IntoSystem<(), (), M>,

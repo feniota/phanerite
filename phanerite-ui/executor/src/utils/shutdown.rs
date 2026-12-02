@@ -7,7 +7,17 @@ use std::{
     task::{Context, Poll},
 };
 
-/// Requests application shutdown.
+/// Requests application shutdown through the observer installed by
+/// [`crate::Application`].
+///
+/// Trigger this event with Bevy `Commands::trigger`, or submit it from a background
+/// task using [`crate::async_world::AsyncCommands::trigger`]. The exit signal stops
+/// the main scheduler and the background executor runners. It does not guarantee
+/// that queued commands are drained or background tasks finish; complete required
+/// cleanup before triggering it.
+///
+/// A [`crate::event::window::CloseRequested`] notification does not trigger this
+/// event automatically. Applications must choose their own close policy.
 #[derive(Event, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Shutdown;
 

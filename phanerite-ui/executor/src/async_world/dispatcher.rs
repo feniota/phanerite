@@ -12,8 +12,20 @@ use std::pin::Pin;
 use std::task::Poll;
 use taao::event::{Event, EventKind};
 
+/// An owned input applied to the ECS World by [`StreamScheduler`].
+///
+/// Platform input and asynchronous commands share a merged stream, without a
+/// global submission order between sources. The scheduler handles one input at
+/// a time and flushes the World after routing it.
 pub enum WorldEvent {
+    /// Native input routed into its corresponding typed Bevy event.
+    ///
+    /// The original `EventKind` is not also triggered as an observer event.
     TaaoEvent(EventKind),
+    /// An owned command queue submitted from an asynchronous task.
+    ///
+    /// The queue is applied on the World thread. Command completion receivers
+    /// obtain their results after the corresponding operations are applied.
     AsyncCommand(BoxedCommand),
 }
 
@@ -38,6 +50,10 @@ impl WorldEvent {
     }
 }
 
+/// Combines platform input, asynchronous commands, and custom World event streams.
+///
+/// Merging alternates which source is polled first and continues consuming one
+/// source after the other ends. Use [`Self::run`] to create the scheduler.
 pub struct EventSource<S: Stream<Item = WorldEvent>> {
     source: S,
 }
@@ -84,6 +100,11 @@ impl<S: Stream<Item = WorldEvent>> EventSource<S> {
 }
 
 pin_project! {
+    /// Applies stream inputs serially to the World and flushes after each input.
+    ///
+    /// Completes when the stream ends or the exit signal is observed. Exit is
+    /// checked before each input and does not guarantee queued commands are drained.
+    /// Schedules are not run automatically; submit `run_schedule` when needed.
     pub struct StreamScheduler<'world, S: Stream<Item = WorldEvent>> {
         #[pin]
         source: S,

@@ -111,7 +111,6 @@ use crate::error::{Error, Result};
 use crate::instance::manifest::InstanceManifest;
 use crate::runtime::java::JavaRuntime;
 use crate::storage::Storage;
-use crate::storage::temp::TempGuard;
 use crate::utils::state::{NotReady, Ready};
 use futures::{AsyncReadExt, AsyncWriteExt};
 use futures::{Stream, StreamExt};
@@ -119,6 +118,7 @@ use std::collections::HashSet;
 use std::marker::PhantomData;
 use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
+use tempfile::NamedTempFile;
 
 pub mod arguments;
 pub mod manifest;
@@ -428,8 +428,8 @@ impl<'a, R, C> Instance<'a, R, C> {
 }
 
 impl Instance<'_, JavaRuntime, Ready> {
-    pub async fn launch(&self, auth: &impl Authentication) -> Result<LaunchCommand<'_>> {
-        let arg_path = self.storage.temp_file().await?;
+    pub async fn launch(&self, auth: &impl Authentication) -> Result<LaunchCommand> {
+        let arg_path = NamedTempFile::with_prefix("phanerite")?;
         let mut arg_file = async_fs::File::create(&arg_path).await?;
         arg_file
             .write_all(auth.args(self).await?.to_string().as_bytes())
@@ -453,12 +453,12 @@ impl Instance<'_, JavaRuntime, Ready> {
 // `async_process::Command`的包装，用于保证参数文件不会被提前删除
 /// Wrapper around `async_process::Command` that keeps the argument file from
 /// being deleted too early
-pub struct LaunchCommand<'a> {
+pub struct LaunchCommand {
     cmd: async_process::Command,
-    _arg_temp: TempGuard<'a>,
+    _arg_temp: NamedTempFile,
 }
 
-impl Deref for LaunchCommand<'_> {
+impl Deref for LaunchCommand {
     type Target = async_process::Command;
 
     fn deref(&self) -> &Self::Target {
@@ -466,7 +466,7 @@ impl Deref for LaunchCommand<'_> {
     }
 }
 
-impl DerefMut for LaunchCommand<'_> {
+impl DerefMut for LaunchCommand {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.cmd
     }

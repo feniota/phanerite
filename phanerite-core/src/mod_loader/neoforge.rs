@@ -17,6 +17,7 @@ use std::collections::HashSet;
 use std::fmt::{Display, Formatter};
 use std::io::Read;
 use std::sync::LazyLock;
+use tempfile::NamedTempFile;
 use tracing::debug;
 use url::Url;
 
@@ -118,10 +119,10 @@ impl LoaderInstall for NeoForge {
         let hash = hash.parse::<Sha256Hash>()?;
 
         debug!("Downloading NeoForge Installer: {url}");
-        let installer = raw.storage.temp_file().await?;
+        let installer = NamedTempFile::with_prefix("phanerite")?;
         let task = DownloadTask::builder()
             .url(url)
-            .to_path(installer.to_owned(), raw.storage)
+            .to_path(installer.path().to_owned(), raw.storage)
             .file_name(format!("NeoForge-{}", selected))
             .hash(hash)
             .build();
@@ -142,10 +143,10 @@ impl LoaderInstall for NeoForge {
         let manifest = serde_json::from_slice::<OverlayManifest>(&manifest)?;
 
         debug!("Build a virtual installation environment for NeoForge");
-        let temp = raw.storage.temp_dir().await?;
+        let temp = tempfile::Builder::new().prefix("phanerite").tempdir()?;
         let fake_storage = Storage::new(&temp).await?;
         // 假 launcher_profiles.json 骗 Installer 安装
-        let launcher_profiles = temp.join("launcher_profiles.json");
+        let launcher_profiles = temp.path().join("launcher_profiles.json");
         let mut profile = async_fs::File::create(&launcher_profiles).await?;
         profile.write_all(b"{\"profiles\":{}}").await?;
         drop(profile);
@@ -176,7 +177,7 @@ impl LoaderInstall for NeoForge {
             .ok_or(Error::other("The NeoForge installer exits on failure"))?;
         // 拿走安装结果
         async_fs::remove_file(launcher_profiles).await?;
-        WalkDir::new(temp.join("libraries"))
+        WalkDir::new(temp.path().join("libraries"))
             .merge_move(raw.storage.libraries_dir())
             .await?;
         // 合并版本配置

@@ -1,18 +1,19 @@
 use crate::download::Downloader;
 use crate::download::task::{DownloadProcess, DownloadTask, Target};
 use crate::error::{Error, Result};
-use crate::storage::temp::TempGuard;
 use crate::utils::Hash;
 use bytes::Bytes;
 use futures::{AsyncReadExt, AsyncWriteExt};
 use http::{HeaderMap, Response};
 use std::mem::forget;
 use std::num::NonZeroU8;
+use std::sync::Arc;
 use std::time::Duration;
+use tempfile::NamedTempFile;
 use tracing::{debug, error};
-use trillium_cache::InMemoryStorage;
+use trillium_cache::FileSystemStorage;
 use trillium_cache::client::Cache;
-use trillium_client::Client;
+use trillium_client::{Body, Client, ClientHandler, Conn, ConnExt};
 use trillium_client_retry::RetryHandler;
 use trillium_compression::client::Compression;
 use trillium_logger::ColorMode;
@@ -75,42 +76,51 @@ impl DownloaderBuilder {
     }
 
     pub async fn build(self) -> Result<RawDownloader> {
+        let cache = tempfile::Builder::new().prefix("phanerite").tempdir()?;
+        let mut client = Client::new_with_quic(
+            RustlsConfig::<ClientConfig>::default(),
+            ClientQuicConfig::with_webpki_roots(),
+        );
+        Arc::get_mut(client.context_mut())
+            .expect("new client context is not shared")
+            .config_mut()
+            .set_received_body_max_len(u64::MAX);
         Ok(RawDownloader {
             retries: self.retries,
             concurrency: self.concurrency,
-            client: Client::new_with_quic(
-                RustlsConfig::<ClientConfig>::default(),
-                ClientQuicConfig::with_webpki_roots(),
-            )
-            .with_handler((
-                FollowRedirects::new().with_max_redirects(10),
-                Compression::new(),
-                Cache::new(InMemoryStorage::default()).shared(),
-                RetryHandler::new()
-                    .with_exponential_backoff(Duration::from_millis(100))
-                    .with_max_attempts(5)
-                    .with_max_elapsed(Duration::from_secs(10)),
-                ClientLogger::new()
-                    .with_formatter((
-                        formatters::status,
-                        " ",
-                        formatters::version,
-                        " ",
-                        formatters::method,
-                        " ",
-                        formatters::url,
-                        " -> ",
-                        formatters::response_time,
-                        " ",
-                        formatters::body_len_human,
-                    ))
-                    .with_target(trillium_logger::Target::Logger(
-                        tracing_log::log::Level::Info,
-                    ))
-                    .with_color_mode(ColorMode::Off),
-            ))
-            .with_default_header("User-Agent", self.user_agent)
-            .with_default_header("Accept-Encoding", "zstd, br;q=0.9, gzip;q=0.8"),
+            client: client
+                .with_handler((
+                    FollowRedirects::new().with_max_redirects(10),
+                    Compression::new(),
+                    Cache::new(FileSystemStorage::new(cache.path())).shared(),
+                    RetryHandler::new()
+                        .with_exponential_backoff(Duration::from_millis(100))
+                        .with_max_attempts(5)
+                        .with_max_elapsed(Duration::from_secs(10)),
+                    ClientLogger::new()
+                        .with_formatter((
+                            formatters::status,
+                            " ",
+                            formatters::version,
+                            " ",
+                            formatters::method,
+                            " ",
+                            formatters::url,
+                            " -> ",
+                            formatters::response_time,
+                            " ",
+                            formatters::body_len_human,
+                        ))
+                        .with_target(trillium_logger::Target::Logger(
+                            tracing_log::log::Level::Info,
+                        ))
+                        .with_color_mode(ColorMode::Off),
+                    // after_response runs in reverse: relax the network body first.
+                    StreamingResponseBody,
+                ))
+                .with_default_header("User-Agent", self.user_agent)
+                .with_default_header("Accept-Encoding", "zstd, br;q=0.9, gzip;q=0.8"),
+            cache,
         })
     }
 }
@@ -122,6 +132,9 @@ pub struct RawDownloader {
     // HTTP 客户端
     /// HTTP client
     client: Client,
+    // 下载缓存
+    /// Download cache
+    cache: tempfile::TempDir,
 }
 
 impl Downloader for RawDownloader {
@@ -240,7 +253,7 @@ impl Downloader for RawDownloader {
 }
 
 impl RawDownloader {
-    async fn collect_response(conn: trillium_client::Conn) -> Result<Response<Bytes>> {
+    async fn collect_response(conn: Conn) -> Result<Response<Bytes>> {
         let mut conn = conn.await?;
 
         let status = conn.status().unwrap().code();
@@ -260,7 +273,7 @@ impl RawDownloader {
         DownloaderBuilder::default()
     }
 
-    fn with_headers(mut conn: trillium_client::Conn, headers: HeaderMap) -> trillium_client::Conn {
+    fn with_headers(mut conn: Conn, headers: HeaderMap) -> Conn {
         for (name, value) in headers.iter() {
             conn = conn.with_request_header(name.as_str().to_owned(), value.as_bytes().to_vec());
         }
@@ -272,9 +285,9 @@ impl RawDownloader {
     async fn retry_body<'cx>(
         &self,
         task: &DownloadTask<'cx>,
-    ) -> Result<(TempGuard<'cx>, Option<blake3::Hash>)> {
+    ) -> Result<(NamedTempFile, Option<blake3::Hash>)> {
         // 创建临时文件
-        let cache = task.context.storage.temp_file().await?;
+        let cache = NamedTempFile::with_suffix_in("part", &self.cache)?;
 
         // 共享储存桶 Hasher
         let mut bucket_hasher = match task.target {
@@ -300,10 +313,7 @@ impl RawDownloader {
 
         // 创建文件
         let mut file = async_fs::File::create(&cache).await?;
-        let mut reader = res
-            .response_body()
-            // Trillium 默认限制响应体为 16 MB
-            .with_max_len(u64::MAX);
+        let mut reader = res.response_body();
         let mut hasher = task.file_hash.hasher();
         let mut buf = vec![0u8; BUFFER_CAPACITY];
 
@@ -314,7 +324,6 @@ impl RawDownloader {
                 break;
             }
             if task.process.is_canceled() {
-                async_fs::remove_file(&cache).await?;
                 return Err(Error::Cancelled);
             }
             file.write_all(&buf[..n]).await?;
@@ -346,7 +355,7 @@ impl RawDownloader {
     async fn post_download<'cx>(
         &self,
         task: &DownloadTask<'cx>,
-        (cache, bucket_hash): (TempGuard<'cx>, Option<blake3::Hash>),
+        (cache, bucket_hash): (NamedTempFile, Option<blake3::Hash>),
     ) -> Result<()> {
         match &task.target {
             // 直接保存
@@ -367,7 +376,7 @@ impl RawDownloader {
                 // 移动到目标位置
                 // 共享文件不覆盖避免破坏硬链接
                 if !(task.share.is_some() && save_path.exists()) {
-                    async_fs::rename(&cache, &save_path).await?
+                    async_fs::copy(&cache, &save_path).await?;
                 }
 
                 // 如果有 bucket，将共享文件链接到 task.target
@@ -385,6 +394,27 @@ impl RawDownloader {
                     .exec(&cache, task.share.is_some(), task.context.storage)
                     .await?
             }
+        }
+        Ok(())
+    }
+}
+
+// trillium-client 0.9.21 creates transport bodies with the default 10 MiB cap,
+// even when the client context specifies another limit. Detach and relax that
+// body before cache/compression capture it. The context config below covers all
+// subsequent override bodies. This does not buffer or read the response.
+struct StreamingResponseBody;
+
+impl ClientHandler for StreamingResponseBody {
+    async fn after_response(&self, conn: &mut Conn) -> trillium_client::Result<()> {
+        if conn.error().is_none()
+            && conn.status().is_some()
+            && let Some(body) = conn.take_response_body()
+        {
+            let len = body.content_length();
+            conn.set_response_body(
+                Body::new_with_trailers(body.with_max_len(u64::MAX), len).without_chunked_framing(),
+            );
         }
         Ok(())
     }

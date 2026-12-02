@@ -263,7 +263,7 @@ fn extract_entry(
             let obj_path = bucket_root.join(&hash_str[..2]).join(hash_str);
             if !obj_path.exists() {
                 fs::create_dir_all(obj_path.parent().unwrap())?;
-                fs::rename(&tmp, &obj_path)?;
+                fs::copy(&tmp, &obj_path)?;
             } else {
                 let _ = fs::remove_file(&tmp);
             }
@@ -272,7 +272,7 @@ fn extract_entry(
         }
         None => {
             let _ = fs::remove_file(dest);
-            if fs::rename(&tmp, dest).is_err() {
+            if fs::copy(&tmp, dest).is_err() {
                 let _ = fs::remove_file(&tmp);
             }
         }

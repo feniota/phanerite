@@ -21,14 +21,6 @@
 // 桶不自动回收。删掉实例之后要调用 [`Storage::clean_hardlink`] 清理引用
 // 计数已经归零的文件和空目录（见 [`bucket`]）。
 //
-// # 临时文件
-//
-// [`temp::TempGuard`] 在 Drop 时把删除操作交给 `Storage` 自带的执行器，
-// 而不是同步阻塞地删。这个执行器需要有人推动：把 [`Storage::run_cleaner`]
-// 返回的 future spawn 出去，并且不要丢掉一起返回的
-// [`temp::ShutdownGuard`]。没有人推动时，临时文件只能等 `Storage` 自己
-// Drop 的那一刻被尽力清理一次。
-//
 // # 多个 Storage
 //
 // [`multi::MultiStorage`] 用于同时管理多个游戏目录。
@@ -67,15 +59,6 @@
 //! has dropped to zero, along with the empty directories left behind (see
 //! [`clean`]).
 //!
-//! # Temporary files
-//!
-//! On drop, [`temp::TempGuard`] hands the removal over to the executor that
-//! `Storage` carries, rather than blocking on it synchronously. Something
-//! has to drive that executor: spawn the future returned by
-//! [`Storage::run_cleaner`], and do not drop the [`temp::ShutdownGuard`]
-//! returned alongside it. With nothing driving it, temporary files only get
-//! one best-effort sweep at the moment `Storage` itself is dropped.
-//!
 //! # Several storages
 //!
 //! [`multi::MultiStorage`] manages several game directories at once.
@@ -86,11 +69,9 @@
 pub mod capability;
 pub mod multi;
 pub mod shared;
-pub mod temp;
 
 use crate::error::{Error, Result};
 use crate::storage::capability::{DirCapability, probe_tree};
-use crate::storage::temp::Cleaner;
 use std::path::{Path, PathBuf};
 
 // `Storage` 包含了启动器需要持久储存数据的地址
@@ -112,11 +93,6 @@ pub struct Storage {
     // 启动器数据的根目录，例如 `.minecraft`
     /// Root directory of the launcher's data, e.g. `.minecraft`
     pub root_dir: PathBuf,
-    // 临时文件目录， `{root_dir}/cache`
-    // `Storage` 释放时删除
-    /// Temporary file directory, `{root_dir}/cache`
-    /// Deleted when `Storage` is dropped
-    cache_dir: PathBuf,
     // 实例目录，`{root_dir}/versions`
     /// Instance directory, `{root_dir}/versions`
     versions_dir: PathBuf,
@@ -160,9 +136,6 @@ pub struct Storage {
     /// Shared bucket strategy
     /// Already fell back according to the directory capabilities
     share_strategy: SharePreference,
-    // 临时文件清理器
-    /// Temporary file cleaner
-    cleaner: Cleaner,
 }
 
 impl Storage {
@@ -180,7 +153,6 @@ impl Storage {
         }
 
         Ok(Self {
-            cache_dir: dir(&root_dir, "cache").await?,
             versions_dir: dir(&root_dir, "versions").await?,
             runtime_dir: dir(&root_dir, "runtime").await?,
             share_dir: dir(&root_dir, "share").await?,
@@ -192,7 +164,6 @@ impl Storage {
             capability,
             share_strategy: SharePreference::Hardlink.fallback(capability),
             root_dir,
-            cleaner: Cleaner::new(),
         })
     }
     // 修改偏好

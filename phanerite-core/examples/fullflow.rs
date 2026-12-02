@@ -11,7 +11,7 @@ use phanerite_core::mod_loader::fabric::Fabric;
 use phanerite_core::runtime::java::JavaManager;
 use phanerite_core::storage::SharePreference::Hardlink;
 use phanerite_core::storage::Storage;
-use phanerite_core::storage::multi::{MultiStorageWithPlugin, StorageWithPlugin};
+use phanerite_core::storage::multi::MultiStorage;
 
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
@@ -46,9 +46,6 @@ fn main() {
         // 由于登录需要 Storage 提供存放 Authlib-Injector 的位置，将 Storage 移入 MultiStorage 的步骤往后推迟
         // 正常流程建议创建后直接移入 MultiStorage，需要时通过 get 方法取用
         let storage = Storage::new(".minecraft").await?.share_preference(Hardlink);
-        // 生成临时文件清理任务
-        let (cleaner, shutdown) = storage.run_cleaner();
-        smol::spawn(cleaner).detach();
 
         // 创建登录凭据
         let auth =
@@ -78,19 +75,10 @@ fn main() {
         //
         // 由 MultiStorage 管理 Storage，MultiStorage 可用于全局配置
         // MultiStorageWithPlugin 可以根据需要管理生命周期与 Storage 一致的对象
-        let storages = MultiStorageWithPlugin::new();
-        // 假设此处希望将清理任务与 Storage 绑定，则插件为 ShutdownGuard
-        let storage_with_plugin = StorageWithPlugin {
-            storage,
-            plugin: shutdown,
-        };
+        let storages = MultiStorage::new();
+
         // Storage 移动至 MultiStorage 容器
-        let _ = storages
-            .insert(
-                storage_with_plugin.storage.identifier(),
-                storage_with_plugin,
-            )
-            .await;
+        let _ = storages.insert(storage.identifier(), storage).await;
 
         // 构造 MultiAccount
         let accounts = MultiAccount::new();

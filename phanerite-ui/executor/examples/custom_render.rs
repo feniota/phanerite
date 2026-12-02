@@ -121,11 +121,6 @@ fn init(
                 .recv()
                 .await
                 .expect("World stopped before registration completed");
-            commands
-                .add_observer(move |_: On<CloseRequested>, mut cmd: Commands| {
-                    cmd.trigger(Shutdown);
-                })
-                .await;
             window.window.request_redraw();
         })
         .detach();

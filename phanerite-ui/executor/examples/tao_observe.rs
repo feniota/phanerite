@@ -26,11 +26,10 @@ fn init(
         commands.trigger(Shutdown);
     });
 
-    let submitter = submitter.submitter.clone();
-    let instance = instance.instance.clone();
+    let submitter = submitter.clone();
+    let instance = instance.clone();
     let mut commands = world.commands();
     executor
-        .executor
         .spawn(async move {
             let window = Window::builder()
                 .build(&submitter)

@@ -15,7 +15,7 @@
 //! entity IDs rather than builders or values borrowing the World.
 
 mod dispatcher;
-pub use dispatcher::{EventSource, StreamScheduler, WorldEvent};
+pub(crate) use dispatcher::EventSource;
 
 mod command;
 pub use command::{AsyncCommands, CommandOutput};

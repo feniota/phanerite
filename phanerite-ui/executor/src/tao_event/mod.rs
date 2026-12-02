@@ -1,11 +1,10 @@
-//! Typed routing of Taao/Tao events, without interpreting UI interactions.
+//! Typed routing of Taao/Tao events, exposed through the public `event` module.
 //!
-//! Observers register normally using `On<window::MouseInput>`,
-//! `On<window::Resized>`, or `On<device::MouseMotion>`.
-//! `TaaoEventSource` forwards each backend input through the event handle:
-//! its original `taao::event::EventKind` first, followed by its typed event.
-//! These are separate queued events; other producers may enqueue between them.
-//! Manually emitted events are not routed again.
+//! Register synchronous Bevy observers with `Commands::add_observer` and
+//! `On<window::MouseInput>`, `On<window::Resized>`, or `On<device::MouseMotion>`.
+//! The scheduler triggers only the corresponding typed event in the ECS World;
+//! it does not dispatch the original `taao::event::EventKind`.
+//! Manually triggered events are not routed again.
 
 pub mod device;
 pub mod lifecycle;

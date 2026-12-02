@@ -1,14 +1,15 @@
 //! Event registration and renderer lifetime management.
 
 use super::WindowRender;
-use crate::async_world::command::AsyncCommands;
+use crate::async_world::AsyncCommands;
 use crate::tao_event::lifecycle::RedrawRequested;
 use bevy_ecs::observer::On;
 use bevy_ecs::system::Query;
 
 impl WindowRender {
-    /// Registers drawing for this window and removes both listeners on its close
-    /// request. Registration consumes the renderer; it does not request a redraw.
+    /// Submits this renderer as an entity and adds a redraw observer that queries
+    /// all renderers. Consumes the renderer without waiting for command application
+    /// or requesting a redraw. Window closure and entity cleanup are caller-owned.
     pub async fn register(self, cmd: &mut AsyncCommands) {
         cmd.spawn(self).await;
         cmd.add_observer(

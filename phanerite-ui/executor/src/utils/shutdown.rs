@@ -41,6 +41,10 @@ pub fn exit_guard() -> (ExitGuard, Exit) {
 }
 
 impl Exit {
+    pub fn is_exited(&self) -> bool {
+        self.rx.is_closed()
+    }
+
     pub async fn race<F>(self, future: F)
     where
         F: Future,

@@ -25,6 +25,9 @@ event-listener = "5.4"
 futures = "0.3"
 futures-lite = "2.6"
 
+# ECS
+bevy_ecs = "0.20"
+
 # Data Structures
 bytes = "1.12"
 chrono = { version = "0.4", features = ["serde"] }

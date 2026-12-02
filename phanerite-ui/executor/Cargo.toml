@@ -10,10 +10,8 @@ edition.workspace = true
 categories = ["development-tools"]
 
 [dependencies]
-# phanerite-render = { path = "../render", default-features = false }
-
 # ECS
-bevy_ecs = "0.20"
+bevy_ecs.workspace = true
 
 # Window / Event
 taao = { version = "0.1", features = ["event", "tracing"] }
@@ -25,7 +23,7 @@ wgpu.workspace = true
 async-executor.workspace = true
 async-channel.workspace = true
 futures-lite.workspace = true
-pin-project-lite = "0.2.18"
+pin-project-lite = "0.2"
 
 # Serialization / Data format
 url.workspace = true

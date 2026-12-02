@@ -1,5 +1,7 @@
-pub mod command;
-pub mod dispatcher;
-pub mod world;
+mod dispatcher;
+pub use dispatcher::{EventSource, StreamScheduler, WorldEvent};
+
+mod command;
 pub use command::{AsyncCommands, CommandOutput};
-pub use world::AsyncWorld;
+
+pub(crate) mod world;

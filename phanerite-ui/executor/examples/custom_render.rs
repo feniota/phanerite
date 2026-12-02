@@ -1,10 +1,9 @@
 use bevy_ecs::prelude::*;
-use phanerite_executor::app::context::{BackgroundExecutor, GpuInstance, TaaoSubmitter};
-use phanerite_executor::async_world::AsyncWorld;
-use phanerite_executor::tao_event::window;
-use phanerite_executor::tao_event::window::CloseRequested;
+use phanerite_executor::Application;
+use phanerite_executor::context::{AsyncWorld, BackgroundExecutor, GpuInstance, TaaoSubmitter};
+use phanerite_executor::event::Shutdown;
+use phanerite_executor::event::window::{CloseRequested, Resized};
 use phanerite_executor::window::{RenderContent, Window, WindowRender, WindowRenderOptions};
-use phanerite_executor::{Application, Shutdown};
 
 struct Triangle {
     pipeline: wgpu::RenderPipeline,
@@ -90,7 +89,7 @@ fn init(
     instance: Res<GpuInstance>,
     mut commands: Commands,
 ) {
-    commands.add_observer(|_: On<window::CloseRequested>, mut commands: Commands| {
+    commands.add_observer(|_: On<CloseRequested>, mut commands: Commands| {
         commands.trigger(Shutdown);
     });
 
@@ -114,7 +113,7 @@ fn init(
             let native_window = window.window.clone();
             // Wait for all preceding registration commands before the first redraw.
             commands
-                .add_observer(move |event: On<window::Resized>| {
+                .add_observer(move |event: On<Resized>| {
                     if event.window_id == native_window.id() {
                         native_window.request_redraw();
                     }

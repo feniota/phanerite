@@ -39,7 +39,7 @@ pub struct WindowRender {
 }
 
 impl WindowRender {
-    /// Creates all GPU resources using the context's shared instance.
+    /// Creates all GPU resources using the supplied instance.
     /// The renderer retains a native window handle, not a borrow of `Window`.
     pub async fn new(window: &Window, instance: &Instance) -> Result<Self, WindowRenderError> {
         Self::new_with_options(window, instance, WindowRenderOptions::default()).await

@@ -1,13 +1,11 @@
 //! Application initialization and runtime orchestration.
 
-pub mod context;
+pub(crate) mod context;
+use context::{BackgroundExecutor, GpuInstance, TaaoSubmitter};
 
-use crate::app::context::{BackgroundExecutor, GpuInstance, TaaoSubmitter};
-use crate::async_world::dispatcher::EventSource;
-use crate::async_world::world::async_world;
-use crate::utils::shutdown::ExitGuard;
-use crate::utils::shutdown::Shutdown;
-use crate::utils::shutdown::exit_guard;
+use crate::async_world::{EventSource, world::async_world};
+use crate::event::Shutdown;
+use crate::utils::{ExitGuard, exit_guard};
 use async_executor::LocalExecutor;
 use bevy_ecs::observer::On;
 use bevy_ecs::system::{IntoSystem, Res, RunSystemOnce};

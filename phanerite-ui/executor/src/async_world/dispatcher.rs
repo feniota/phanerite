@@ -1,9 +1,9 @@
-//! Asynchronous forwarding from Taao into the generic event queue.
+//! Merges Taao input and asynchronous commands, applying each to the ECS World.
 
 use crate::async_world::command::BoxedCommand;
 use crate::async_world::world::CommandReceiver;
-use crate::utils::select_stream::SelectStream;
-use crate::utils::shutdown::Exit;
+use crate::utils::Exit;
+use crate::utils::SelectStream;
 use bevy_ecs::system::Command;
 use bevy_ecs::world::World;
 use futures_lite::{Stream, StreamExt};

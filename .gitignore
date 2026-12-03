@@ -6,6 +6,7 @@ logs/
 authlib-injector.log
 *.log
 .env
+dhat-heap.json
 
 # The feniota/phanerite-docs snapshot checkout that CI deploys as the Worker's assets.
 docs-site/site/

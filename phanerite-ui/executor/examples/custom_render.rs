@@ -1,3 +1,8 @@
+// Debug builds write dhat-heap.json on normal shutdown.
+#[cfg(debug_assertions)]
+#[global_allocator]
+static ALLOC: dhat::Alloc = dhat::Alloc;
+
 use bevy_ecs::prelude::*;
 use phanerite_executor::Application;
 use phanerite_executor::context::AsyncWorld;
@@ -102,5 +107,8 @@ fn init(world: AsyncWorld, mut commands: Commands) {
 }
 
 fn main() {
+    #[cfg(debug_assertions)]
+    let _profiler = dhat::Profiler::new_heap();
+
     Application::new().run(init).expect("Application failed");
 }

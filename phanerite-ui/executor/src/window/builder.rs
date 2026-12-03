@@ -5,7 +5,6 @@ use crate::async_world::AsyncCommands;
 use crate::context::{GpuInstance, TaaoSubmitter};
 use bevy_ecs::entity::Entity;
 use std::sync::Arc;
-use taao::event::Submitter;
 use taao::tao::window::WindowBuilder as TaoWindowBuilder;
 
 /// Builder state for a window without GPU rendering.
@@ -79,7 +78,7 @@ impl WindowBuilder<WindowRenderOptions> {
     ///
     /// Inserts all components on one entity, waits for insertion to complete, and
     /// requests the first redraw. Submission and GPU initialization errors propagate.
-    /// The application already owns the global redraw and resize observers.
+    /// The application already runs the shared redraw and resize systems.
     ///
     /// # Panics
     /// Panics if the operating system fails to create the native window.

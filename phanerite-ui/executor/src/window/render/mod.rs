@@ -12,7 +12,7 @@ pub use options::{SurfaceOptions, WindowRenderOptions};
 
 use super::Window;
 use bevy_ecs::component::Component;
-use taao::tao::window::Window as TaoWindow;
+use taao::tao::{dpi::PhysicalSize, window::Window as TaoWindow};
 use wgpu::{
     Adapter, Color, CommandEncoder, CommandEncoderDescriptor, CurrentSurfaceTexture, Device,
     Instance, LoadOp, Operations, Queue, RenderPassColorAttachment, RenderPassDescriptor,
@@ -21,7 +21,7 @@ use wgpu::{
 
 /// GPU and surface state attached to the same entity as [`Window`].
 ///
-/// The application installs one global redraw observer. Optional custom drawing
+/// The platform callback runs a shared redraw system. Optional custom drawing
 /// lives in a separate [`RenderContent`] component; no per-window registration is
 /// needed. Despawning the entity releases all three components.
 #[derive(Component)]
@@ -51,7 +51,8 @@ impl WindowRender {
             })
             .await?;
         let (device, queue) = adapter.request_device(&options.device).await?;
-        let surface_config = configuration(&surface, &adapter, &window.window, &options.surface);
+        let surface_config =
+            initial_configuration(&surface, &adapter, &window.window, &options.surface);
         surface.configure(&device, &surface_config);
         let content_factory = options.content;
         let render = Self {
@@ -137,16 +138,28 @@ pub fn configure(window: &Window, render: &mut WindowRender, content: Option<&mu
     if size.width == 0 || size.height == 0 {
         return;
     }
-    let config = configuration(
-        &render.surface,
-        &render.adapter,
-        &window.window,
-        &render.surface_options,
-    );
-    render.surface.configure(&render.device, &config);
-    render.surface_config = config;
+    let config = &mut render.surface_config;
+    let options = &render.surface_options;
+    config.usage = options.usage;
+    config.color_space = options.color_space;
+    config.present_mode = options.present_mode;
+    config.view_formats.clone_from(&options.view_formats);
+    config.desired_maximum_frame_latency = options.desired_maximum_frame_latency;
+    configure_surface(size, render, content);
+}
+
+/// Reuses the selected format and options when only the surface size changes.
+fn configure_surface(
+    size: PhysicalSize<u32>,
+    render: &mut WindowRender,
+    content: Option<&mut RenderContent>,
+) {
+    let config = &mut render.surface_config;
+    config.width = size.width;
+    config.height = size.height;
+    render.surface.configure(&render.device, config);
     if let Some(content) = content {
-        content.configure(&render.device, &render.queue, &render.surface_config);
+        content.configure(&render.device, &render.queue, config);
     }
 }
 
@@ -160,7 +173,7 @@ fn render_frame(
         return;
     }
     if render.surface_config.width != size.width || render.surface_config.height != size.height {
-        configure(window, render, content.as_deref_mut());
+        configure_surface(size, render, content.as_deref_mut());
     }
 
     let (frame, suboptimal) = match render.surface.get_current_texture() {
@@ -168,7 +181,7 @@ fn render_frame(
         CurrentSurfaceTexture::Suboptimal(frame) => (frame, true),
         CurrentSurfaceTexture::Timeout | CurrentSurfaceTexture::Occluded => return,
         CurrentSurfaceTexture::Outdated => {
-            configure(window, render, content.as_deref_mut());
+            configure_surface(size, render, content.as_deref_mut());
             window.window.request_redraw();
             return;
         }
@@ -187,12 +200,12 @@ fn render_frame(
     render.queue.present(frame);
 
     if suboptimal {
-        configure(window, render, content);
+        configure_surface(size, render, content);
         window.window.request_redraw();
     }
 }
 
-fn configuration(
+fn initial_configuration(
     surface: &Surface<'_>,
     adapter: &Adapter,
     window: &TaoWindow,

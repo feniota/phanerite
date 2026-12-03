@@ -18,20 +18,16 @@
 
 `Application::new().run(init)` 接收一个 Bevy 初始化系统，默认使用 2 个后台线程。`run_with_threads(init, count)` 可以设置数量；传入 `0` 时，后台 executor 由本地 executor 驱动，不创建后台线程。`configure_gpu(InstanceDescriptor)` 在运行前配置共享 GPU instance。
 
-应用先插入共享资源及 `Shutdown` observer，再在 Taao 事件循环内运行一次 `init` 并 flush 初始化命令。随后调度器合并平台事件与异步命令：
+应用先插入共享资源及 `Shutdown` observer，并注册共享的 redraw、resized system。在 Taao 事件循环内运行一次 `init` 并 flush 初始化命令。平台事件由 callback 同步处理：重绘和尺寸变化直接调用对应的缓存 system，再触发类型化事件并 flush World。异步命令独立交给 `StreamScheduler`：
 
 ```text
-Taao 平台事件 ──────────────────────────→ WorldEvent::TaaoEvent
-AsyncWorld::spawn → 后台任务 → AsyncCommands → 命令通道 → WorldEvent::AsyncCommand
-                                                  ↓
-                                      StreamScheduler（World 所在线程）
-                                                  ↓
-                                类型化事件 world.trigger / 命令 apply
-                                                  ↓
-                                            world.flush()
+Taao 平台事件 → callback → redraw/resized system → 类型化事件 → world.flush()
+AsyncWorld::spawn → 后台任务 → AsyncCommands → 命令通道 → StreamScheduler
+                                                           ↓
+                                                 命令 apply → world.flush()
 ```
 
-合并器交替优先轮询输入源，一侧结束后继续处理另一侧；两类输入之间没有统一的全局提交顺序。调度器处理每个输入后 flush World，并在下一轮检查退出信号。这里没有自动执行每帧 schedule；需要时显式提交 `run_schedule`。
+调度器处理每个输入后 flush World，并在下一轮检查退出信号。这里没有自动执行每帧 schedule；需要时显式提交 `run_schedule`。
 
 ## 异步访问 World
 
@@ -77,7 +73,7 @@ let entity = *output.recv().await?;        // 命令已应用，取得 Box<Entit
 
 后台任务使用 `Window::builder().build(&mut commands).await` 创建仅含 `Window` 的实体；使用 `.with_default_render()` 添加 GPU 渲染，或 `.with_render(options)` 指定选项。`commands` 是 `AsyncWorld::spawn` 传入的句柄，构建方法可变借用它，因此同一任务可继续提交其他命令。构建过程从 Resource 获取共享服务，在后台完成异步初始化，再一次插入组件并等待执行，返回 `Entity`。渲染窗口在组件插入完成后自动请求首次重绘。原生窗口创建失败时使用 `expect` panic；提交和 GPU 初始化错误向调用方返回。
 
-`Application` 在初始化系统运行前注册一次全局重绘 observer 和一次尺寸变化 observer。重绘按 `Window.window.id()` 查找目标实体，联合查询 `Window`、`WindowRender`、可选的 `RenderContent`；无需 `WindowRender::register`。尺寸变化只为匹配窗口请求重绘，具体 surface 配置由帧流程处理。全局 observer 不随窗口数量增加。
+`Application` 在初始化系统运行前注册一次重绘 system 和一次尺寸变化 system，由平台 callback 直接调用。重绘按 `Window.window.id()` 查找目标实体，联合查询 `Window`、`WindowRender`、可选的 `RenderContent`；无需 `WindowRender::register`。尺寸变化只为匹配窗口请求重绘，具体 surface 配置由帧流程处理。两个 system 在所有窗口间共享。
 
 只有 `Window` 时不绘制；添加 `WindowRender` 后默认清屏为白色；添加 `RenderContent` 后在清屏之后执行自定义绘制。帧流程按配置、获取帧、清屏、自定义绘制、提交、呈现的顺序执行。零尺寸窗口跳过绘制，尺寸变化时重新配置 surface 和内容。不自动连续请求下一帧。
 

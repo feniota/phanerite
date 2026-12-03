@@ -1,7 +1,6 @@
 //! Application initialization and runtime orchestration.
 
 pub(crate) mod context;
-use context::{BackgroundExecutor, GpuInstance, TaaoSubmitter};
 
 use crate::async_world::{EventSource, world::async_world};
 use crate::event::Shutdown;
@@ -10,9 +9,11 @@ use async_executor::LocalExecutor;
 use bevy_ecs::observer::On;
 use bevy_ecs::system::{IntoSystem, Res, RunSystemOnce};
 use bevy_ecs::world::World;
+use context::{BackgroundExecutor, GpuInstance};
+use std::cell::RefCell;
 use std::sync::Arc;
-use taao::EventLoopBlockOn;
 use taao::tao::event_loop::EventLoopBuilder;
+use taao::{EventLoopBlockOn, FuturePoll};
 use wgpu::{Instance, InstanceDescriptor};
 
 const DEFAULT_SPAWN_THREAD: u8 = 2;
@@ -24,7 +25,7 @@ const BACKGROUND_STACK_SIZE: usize = 2 * 1024 * 1024;
 /// invokes the initialization system once inside the Taao event loop, and flushes
 /// initialization commands before processing platform input and async commands.
 pub struct Application {
-    event_loop: EventLoopBuilder<()>,
+    event_loop: EventLoopBuilder<FuturePoll>,
     world: World,
     executor: LocalExecutor<'static>,
     instance_descriptor: InstanceDescriptor,
@@ -77,18 +78,14 @@ impl Application {
         self.world
             .add_observer(|_event: On<Shutdown>, guard: Res<ExitGuard>| guard.shutdown());
 
-        // One observer per event type, shared by all window entities.
-        self.world.add_observer(crate::window::render::redraw);
-        self.world.add_observer(crate::window::render::resized);
-
         // GPU Instance
         let instance = Instance::new(self.instance_descriptor);
         let instance = Arc::new(instance);
         self.world.insert_resource(GpuInstance { instance });
 
-        self.world.insert_resource(BackgroundExecutor {
-            executor: Default::default(),
-        });
+        // Register render systems
+        let redraw = self.world.register_system(crate::window::render::redraw);
+        let resized = self.world.register_system(crate::window::render::resized);
 
         // Start Background Executor
         let executor = async_executor::Executor::new();
@@ -117,23 +114,53 @@ impl Application {
         let (world, commands) = async_world();
         self.world.insert_resource(world);
 
-        self.event_loop
-            .build()
-            .block_on_with_events(async move |event| {
-                let submitter = event.submitter();
-                self.world.insert_resource(TaaoSubmitter { submitter });
+        // Event Handle
+        let mut event_loop = self.event_loop.build();
+        let (submitter, receiver) = context::submitter(event_loop.create_proxy());
+        self.world.insert_resource(submitter);
+        let world = RefCell::new(self.world);
+        let world = &world;
 
-                self.world
-                    .run_system_once(init)
-                    .expect("Failed to init world.");
-                self.world.flush();
+        event_loop.block_on_with_callback(
+            async move {
+                {
+                    let mut world = world.borrow_mut();
+                    world.run_system_once(init).expect("Failed to init world.");
+                    world.flush();
+                }
 
                 let scheduler = EventSource::new()
-                    .add_taao(event)
                     .add_commands(commands)
-                    .run(&mut self.world, exit.clone());
+                    .run(world, exit.clone());
                 self.executor.run(exit.race(scheduler)).await;
-            })
+            },
+            move |event, e, c| {
+                {
+                    let mut world = world.borrow_mut();
+                    match &event {
+                        taao::tao::event::Event::RedrawRequested(window_id) => {
+                            world
+                                .run_system_with(redraw, *window_id)
+                                .expect("Failed to redraw window.");
+                        }
+                        taao::tao::event::Event::WindowEvent {
+                            window_id,
+                            event: taao::tao::event::WindowEvent::Resized(_),
+                            ..
+                        } => {
+                            world
+                                .run_system_with(resized, *window_id)
+                                .expect("Failed to resize window.");
+                        }
+                        _ => {}
+                    }
+                    crate::tao_event::route(&mut world, event);
+                }
+                while let Ok(op) = receiver.try_recv() {
+                    op(e, c)
+                }
+            },
+        )
     }
 
     /// Runs the application with two background worker threads.

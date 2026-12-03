@@ -2,46 +2,53 @@
 
 use super::{device, lifecycle, window};
 use bevy_ecs::world::World;
-use taao::event::EventKind;
-use taao::tao::event::{DeviceEvent, Event as TaoEvent, WindowEvent};
+use taao::tao::event::Event as TaoEvent;
+use taao::tao::event::{DeviceEvent, WindowEvent};
 
-pub fn route(world: &mut World, event: EventKind) {
+pub fn route(world: &mut World, event: TaoEvent<taao::FuturePoll>) {
     match event {
-        EventKind::Tao(event) => match event {
-            TaoEvent::WindowEvent {
-                window_id, event, ..
-            } => route_window(world, window_id, event),
-            TaoEvent::DeviceEvent {
-                device_id, event, ..
-            } => route_device(world, device_id, event),
-
-            TaoEvent::NewEvents(cause) => world.trigger(lifecycle::NewEvents { cause }),
-            TaoEvent::UserEvent(()) => world.trigger(lifecycle::UserEvent),
-            TaoEvent::MainEventsCleared => world.trigger(lifecycle::MainEventsCleared),
-            TaoEvent::RedrawRequested(window_id) => {
-                world.trigger(lifecycle::RedrawRequested { window_id })
-            }
-            TaoEvent::RedrawEventsCleared => world.trigger(lifecycle::RedrawEventsCleared),
-            TaoEvent::LoopDestroyed => world.trigger(lifecycle::LoopDestroyed),
-            TaoEvent::Opened { urls } => world.trigger(lifecycle::Opened { urls }),
-            TaoEvent::Reopen {
-                has_visible_windows,
-                ..
-            } => world.trigger(lifecycle::Reopen {
-                has_visible_windows,
-            }),
-            _ => todo!(),
-        },
-        EventKind::TaoScaleFactorChanged {
+        TaoEvent::WindowEvent {
             window_id,
-            scale_factor,
-            suggested_inner_size,
+            event:
+                WindowEvent::ScaleFactorChanged {
+                    scale_factor,
+                    new_inner_size,
+                    ..
+                },
+            ..
         } => world.trigger(window::ScaleFactorChanged {
             window_id,
             scale_factor,
-            suggested_inner_size,
+            suggested_inner_size: *new_inner_size,
         }),
+
+        TaoEvent::NewEvents(cause) => world.trigger(lifecycle::NewEvents { cause }),
+        TaoEvent::WindowEvent {
+            window_id, event, ..
+        } => route_window(world, window_id, event),
+        TaoEvent::DeviceEvent {
+            device_id, event, ..
+        } => route_device(world, device_id, event),
+        TaoEvent::MainEventsCleared => world.trigger(lifecycle::MainEventsCleared),
+        TaoEvent::RedrawRequested(window_id) => {
+            world.trigger(lifecycle::RedrawRequested { window_id })
+        }
+        TaoEvent::RedrawEventsCleared => world.trigger(lifecycle::RedrawEventsCleared),
+        TaoEvent::LoopDestroyed => world.trigger(lifecycle::LoopDestroyed),
+        TaoEvent::Opened { urls } => world.trigger(lifecycle::Opened { urls }),
+        TaoEvent::Reopen {
+            has_visible_windows,
+            ..
+        } => world.trigger(lifecycle::Reopen {
+            has_visible_windows,
+        }),
+        TaoEvent::UserEvent(_) => world.trigger(lifecycle::FuturePoll),
+
+        other => tracing::warn!("Unsupported event: {:?}", other),
     }
+    // Observer Commands (including nested Shutdown triggers) must finish before
+    // returning to the platform loop, which may sleep until another event.
+    world.flush();
 }
 
 fn route_window(world: &mut World, window_id: window::WindowId, event: WindowEvent<'_>) {
@@ -176,5 +183,34 @@ fn route_device(world: &mut World, device_id: taao::tao::event::DeviceId, event:
             codepoint,
         }),
         other => tracing::warn!("Unsupported device event: {:?}", other),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::event::Shutdown;
+    use crate::utils::{ExitGuard, exit_guard};
+    use bevy_ecs::prelude::*;
+
+    #[test]
+    fn platform_event_applies_observer_commands_before_returning() {
+        let mut world = World::new();
+        let (guard, exit) = exit_guard();
+        world.insert_resource(guard);
+        world.add_observer(
+            |_: On<lifecycle::MainEventsCleared>, mut commands: Commands| {
+                commands.trigger(Shutdown);
+            },
+        );
+        world.add_observer(|_: On<Shutdown>, guard: Res<ExitGuard>| guard.shutdown());
+        world.flush();
+
+        route(&mut world, TaoEvent::MainEventsCleared);
+
+        assert!(
+            exit.is_exited(),
+            "observer commands must not wait for an async command"
+        );
     }
 }

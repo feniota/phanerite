@@ -1,4 +1,4 @@
-//! Merges Taao input and asynchronous commands, applying each to the ECS World.
+//! Applies asynchronous command streams to the ECS World.
 
 use crate::async_world::command::BoxedCommand;
 use crate::async_world::world::CommandReceiver;
@@ -8,31 +8,21 @@ use bevy_ecs::system::Command;
 use bevy_ecs::world::World;
 use futures_lite::{Stream, StreamExt};
 use pin_project_lite::pin_project;
+use std::cell::RefCell;
 use std::pin::Pin;
 use std::task::Poll;
-use taao::event::{Event, EventKind};
 
 /// An owned input applied to the ECS World by [`StreamScheduler`].
 ///
-/// Platform input and asynchronous commands share a merged stream, without a
+/// Asynchronous command sources share a merged stream, without a
 /// global submission order between sources. The scheduler handles one input at
 /// a time and flushes the World after routing it.
 pub enum WorldEvent {
-    /// Native input routed into its corresponding typed Bevy event.
-    ///
-    /// The original `EventKind` is not also triggered as an observer event.
-    TaaoEvent(EventKind),
     /// An owned command queue submitted from an asynchronous task.
     ///
     /// The queue is applied on the World thread. Command completion receivers
     /// obtain their results after the corresponding operations are applied.
     AsyncCommand(BoxedCommand),
-}
-
-impl From<EventKind> for WorldEvent {
-    fn from(value: EventKind) -> Self {
-        Self::TaaoEvent(value)
-    }
 }
 
 impl From<BoxedCommand> for WorldEvent {
@@ -44,13 +34,12 @@ impl From<BoxedCommand> for WorldEvent {
 impl WorldEvent {
     fn route(self, world: &mut World) {
         match self {
-            WorldEvent::TaaoEvent(e) => crate::tao_event::route(world, e),
             WorldEvent::AsyncCommand(c) => c.apply(world),
         }
     }
 }
 
-/// Combines platform input, asynchronous commands, and custom World event streams.
+/// Combines asynchronous commands and custom World event streams.
 ///
 /// Merging alternates which source is polled first and continues consuming one
 /// source after the other ends. Use [`Self::run`] to create the scheduler.
@@ -81,16 +70,13 @@ impl<S: Stream<Item = WorldEvent>> EventSource<S> {
             source: SelectStream::new(self.source, source),
         }
     }
-    pub fn add_taao(self, taao: Event) -> EventSource<impl Stream<Item = WorldEvent>> {
-        self.add_source(taao.map(|x| x.into()))
-    }
     pub fn add_commands(
         self,
         commands: CommandReceiver,
     ) -> EventSource<impl Stream<Item = WorldEvent>> {
         self.add_source(commands.rx.map(|x| x.into()))
     }
-    pub fn run(self, world: &mut World, exit: Exit) -> StreamScheduler<'_, S> {
+    pub fn run(self, world: &RefCell<World>, exit: Exit) -> StreamScheduler<'_, S> {
         StreamScheduler {
             source: self.source,
             world,
@@ -108,7 +94,7 @@ pin_project! {
     pub struct StreamScheduler<'world, S: Stream<Item = WorldEvent>> {
         #[pin]
         source: S,
-        world: &'world mut World,
+        world: &'world RefCell<World>,
         exit: Exit,
     }
 }
@@ -126,8 +112,10 @@ impl<S: Stream<Item = WorldEvent>> Future for StreamScheduler<'_, S> {
 
             match this.source.as_mut().poll_next(cx) {
                 Poll::Ready(Some(event)) => {
-                    event.route(this.world);
-                    this.world.flush();
+                    // Release the borrow before returning Pending to the event loop.
+                    let mut world = this.world.borrow_mut();
+                    event.route(&mut world);
+                    world.flush();
                 }
                 Poll::Ready(None) => return Poll::Ready(()),
                 Poll::Pending => return Poll::Pending,

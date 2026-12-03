@@ -14,7 +14,7 @@ categories = ["development-tools"]
 bevy_ecs.workspace = true
 
 # Window / Event
-taao = { version = "0.1", features = ["event", "tracing"] }
+taao = { version = "0.2", features = ["tracing"] }
 
 # GPU / Render
 wgpu.workspace = true
@@ -32,6 +32,9 @@ url.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+dhat = "0.3"
 
 [lints.rust]
 unsafe_code = "deny"

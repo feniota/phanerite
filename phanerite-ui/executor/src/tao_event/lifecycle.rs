@@ -21,7 +21,7 @@ pub struct NewEvents {
 /// Taao filters its internal wake-up notifications, so they do not naturally
 /// trigger this event. Application-defined events should use their own Bevy type.
 #[derive(Event, Clone, Debug, PartialEq)]
-pub struct UserEvent;
+pub struct FuturePoll;
 
 /// Tao finished processing the main events in a batch.
 ///
@@ -31,10 +31,10 @@ pub struct MainEventsCleared;
 
 /// A native window requested a redraw.
 ///
-/// [`crate::Application`] installs one observer that matches native window IDs
+/// [`crate::Application`] runs a cached system in the callback, matching window IDs
 /// against entities containing `Window`, `WindowRender`, and optional
 /// `RenderContent`. Window builders wait for component insertion before requesting
-/// the first redraw; per-window observer registration is unnecessary.
+/// the first redraw; per-window system registration is unnecessary.
 ///
 /// Redraws skip zero-sized windows and reconfigure resized surfaces. They do not
 /// automatically request the next frame; request redraws when content changes.

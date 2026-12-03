@@ -1,27 +1,50 @@
 //! Shared services available while the application is running.
 
+use async_channel::{Receiver, Sender};
 use async_executor::Executor;
 use bevy_ecs::resource::Resource;
 use std::ops::Deref;
 use std::sync::Arc;
-use taao::event::EventSubmitter;
+use taao::FuturePoll;
+use taao::tao::event_loop::{ControlFlow, EventLoopProxy, EventLoopWindowTarget};
 use wgpu::Instance;
+
+type TaaoOperation = Box<dyn FnOnce(&EventLoopWindowTarget<FuturePoll>, &mut ControlFlow) + Send>;
+#[derive(Debug, thiserror::Error)]
+#[error("World stopped before operation completed")]
+pub struct SubmitError;
 
 #[derive(Resource, Clone)]
 pub struct TaaoSubmitter {
-    pub submitter: EventSubmitter,
+    pub submitter: Sender<TaaoOperation>,
+    proxy: EventLoopProxy<FuturePoll>,
 }
 
-impl AsRef<EventSubmitter> for TaaoSubmitter {
-    fn as_ref(&self) -> &EventSubmitter {
-        &self.submitter
-    }
+pub(crate) fn submitter(
+    proxy: EventLoopProxy<FuturePoll>,
+) -> (TaaoSubmitter, Receiver<TaaoOperation>) {
+    let (submitter, rx) = async_channel::unbounded();
+    (TaaoSubmitter { submitter, proxy }, rx)
 }
 
-impl Deref for TaaoSubmitter {
-    type Target = EventSubmitter;
-    fn deref(&self) -> &Self::Target {
-        self.as_ref()
+impl TaaoSubmitter {
+    pub async fn submit<R: Send + 'static>(
+        &self,
+        operation: impl FnOnce(&EventLoopWindowTarget<FuturePoll>, &mut ControlFlow) -> R
+        + Send
+        + 'static,
+    ) -> Result<R, SubmitError> {
+        let (tx, rx) = async_channel::bounded(1);
+        let operation = move |e: &EventLoopWindowTarget<FuturePoll>, c: &mut ControlFlow| {
+            tx.try_send(operation(e, c))
+                .expect("Channel unexpected full.");
+        };
+        self.submitter
+            .send(Box::new(operation))
+            .await
+            .map_err(|_| SubmitError)?;
+        self.proxy.send_event(FuturePoll).map_err(|_| SubmitError)?;
+        rx.recv().await.map_err(|_| SubmitError)
     }
 }
 

@@ -18,10 +18,10 @@
 
 `Application::new().run(init)` 接收一个 Bevy 初始化系统，默认使用 2 个后台线程。`run_with_threads(init, count)` 可以设置数量；传入 `0` 时，后台 executor 由本地 executor 驱动，不创建后台线程。`configure_gpu(InstanceDescriptor)` 在运行前配置共享 GPU instance。
 
-应用先插入共享资源及 `Shutdown` observer，并注册共享的 redraw、resized system。在 Taao 事件循环内运行一次 `init` 并 flush 初始化命令。平台事件由 callback 同步处理：重绘和尺寸变化直接调用对应的缓存 system，再触发类型化事件并 flush World。异步命令独立交给 `StreamScheduler`：
+应用先插入共享资源及 `Shutdown` observer，并注册共享的 redraw、resized observer。在 Taao 事件循环内运行一次 `init` 并 flush 初始化命令。平台事件由 callback 同步转换为类型化事件，触发对应 observer 后 flush World。重绘和尺寸变化由共享 observer 处理。异步命令独立交给 `StreamScheduler`：
 
 ```text
-Taao 平台事件 → callback → redraw/resized system → 类型化事件 → world.flush()
+Taao 平台事件 → callback → 类型化事件 → redraw/resized observer → world.flush()
 AsyncWorld::spawn → 后台任务 → AsyncCommands → 命令通道 → StreamScheduler
                                                            ↓
                                                  命令 apply → world.flush()

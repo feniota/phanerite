@@ -21,7 +21,7 @@ use wgpu::{
 
 /// GPU and surface state attached to the same entity as [`Window`].
 ///
-/// The platform callback runs a shared redraw system. Optional custom drawing
+/// A shared observer handles redraw events. Optional custom drawing
 /// lives in a separate [`RenderContent`] component; no per-window registration is
 /// needed. Despawning the entity releases all three components.
 #[derive(Component)]

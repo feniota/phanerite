@@ -83,9 +83,9 @@ impl Application {
         let instance = Arc::new(instance);
         self.world.insert_resource(GpuInstance { instance });
 
-        // Register render systems
-        let redraw = self.world.register_system(crate::window::render::redraw);
-        let resized = self.world.register_system(crate::window::render::resized);
+        // Register render observers
+        self.world.add_observer(crate::window::render::redraw);
+        self.world.add_observer(crate::window::render::resized);
 
         // Start Background Executor
         let executor = async_executor::Executor::new();
@@ -137,23 +137,6 @@ impl Application {
             move |event, e, c| {
                 {
                     let mut world = world.borrow_mut();
-                    match &event {
-                        taao::tao::event::Event::RedrawRequested(window_id) => {
-                            world
-                                .run_system_with(redraw, *window_id)
-                                .expect("Failed to redraw window.");
-                        }
-                        taao::tao::event::Event::WindowEvent {
-                            window_id,
-                            event: taao::tao::event::WindowEvent::Resized(_),
-                            ..
-                        } => {
-                            world
-                                .run_system_with(resized, *window_id)
-                                .expect("Failed to resize window.");
-                        }
-                        _ => {}
-                    }
                     crate::tao_event::route(&mut world, event);
                 }
                 while let Ok(op) = receiver.try_recv() {

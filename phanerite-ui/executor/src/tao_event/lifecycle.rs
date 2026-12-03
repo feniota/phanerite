@@ -31,7 +31,7 @@ pub struct MainEventsCleared;
 
 /// A native window requested a redraw.
 ///
-/// [`crate::Application`] runs a cached system in the callback, matching window IDs
+/// [`crate::Application`] registers a redraw observer, matching window IDs
 /// against entities containing `Window`, `WindowRender`, and optional
 /// `RenderContent`. Window builders wait for component insertion before requesting
 /// the first redraw; per-window system registration is unnecessary.

@@ -35,7 +35,7 @@ macro_rules! window_events {
 window_events! {
     /// The window's client area changed size.
     ///
-    /// The callback's resize system requests a redraw for matching entities
+    /// The resize observer requests a redraw for matching entities
     /// with Window and WindowRender components. The next redraw reconfigures the
     /// surface if needed and skips zero-sized windows.
     Resized {
